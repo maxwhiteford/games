@@ -280,6 +280,45 @@ class BoardView {
     this.mount.querySelectorAll('.sq').forEach(sq => {
       sq.addEventListener('click', () => this.onSquare(sq.dataset.sq));
     });
+
+    if (opts.animate) this.animateMove(opts.animate);
+  }
+
+  // Slide the just-moved piece from its origin square to its destination so the
+  // move is visible (used for the opponent's move, which would otherwise snap).
+  animateMove(move) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const fromEl = this.mount.querySelector(`[data-sq="${move.from}"]`);
+    const toEl = this.mount.querySelector(`[data-sq="${move.to}"]`);
+    if (!fromEl || !toEl) return;
+    const pieceEl = toEl.querySelector('.piece');
+    if (!pieceEl) return;
+
+    const a = fromEl.getBoundingClientRect();
+    const b = toEl.getBoundingClientRect();
+    const dx = a.left - b.left;
+    const dy = a.top - b.top;
+    if (!dx && !dy) return;
+
+    // Lift the destination square above its neighbours so the travelling piece
+    // is drawn on top of the squares it crosses.
+    toEl.style.zIndex = '5';
+    pieceEl.style.transition = 'none';
+    pieceEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    void pieceEl.offsetWidth; // force the start position before transitioning
+
+    requestAnimationFrame(() => {
+      pieceEl.style.transition = 'transform .32s cubic-bezier(.22,.61,.36,1)';
+      pieceEl.style.transform = 'translate(0, 0)';
+    });
+
+    const cleanup = () => {
+      pieceEl.style.transition = '';
+      pieceEl.style.transform = '';
+      toEl.style.zIndex = '';
+      pieceEl.removeEventListener('transitionend', cleanup);
+    };
+    pieceEl.addEventListener('transitionend', cleanup);
   }
 
   onSquare(square) {
@@ -437,7 +476,7 @@ class AiGame {
     if (this.finished || !move) return;
     const res = this.chess.move(move);
     this.thinking = false;
-    this.board.render(this.chess.fen(), { lastMove: res });
+    this.board.render(this.chess.fen(), { lastMove: res, animate: { from: res.from, to: res.to } });
     this.afterMove();
   }
 
@@ -591,7 +630,7 @@ class PvpGame {
       case 'move': {
         this.chess.loadPgn(msg.pgn);
         this.lastMove = { from: msg.move.from, to: msg.move.to };
-        this.board.render(this.chess.fen(), { lastMove: this.lastMove });
+        this.board.render(this.chess.fen(), { lastMove: this.lastMove, animate: this.lastMove });
         app.querySelector('#moves').innerHTML = renderMoves(this.chess);
         this.updateStatus();
         break;
