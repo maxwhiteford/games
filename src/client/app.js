@@ -471,6 +471,13 @@ class AiGame {
     this.depth = (resume && resume.aiLevel) || ratingToAiDepth(this.rating);
     this.blunder = ratingToBlunderChance(this.rating);
     this.finished = false;
+    // Autosave sequencing: only one /game/save is ever in flight at a time, so
+    // saves reach the worker strictly in order and a stale PGN can't overwrite
+    // a newer one.
+    this._pendingPgn = null;
+    this._lastSavedPgn = null;
+    this._saving = false;
+    this._saveChain = Promise.resolve();
     this.worker = new Worker('/ai-worker.js', { type: 'module' });
     this.worker.onmessage = (e) => this.onAiMove(e.data.move);
     this.thinking = false;
@@ -482,16 +489,35 @@ class AiGame {
   }
 
   // Persist in-progress state so the game can be resumed after a reload.
+  // Records the latest PGN and (re)starts the sender if it isn't already running.
   save() {
     if (this.finished) return;
-    api('/game/save', 'POST', {
-      gameId: this.id,
-      playerId: player.id,
-      playerName: player.display_name,
-      playerColor: this.humanColor,
-      aiLevel: this.depth,
-      pgn: this.chess.pgn()
-    }).catch(() => {});
+    this._pendingPgn = this.chess.pgn();
+    if (!this._saving) this._saveChain = this._flushSaves();
+  }
+
+  // Sends queued saves one at a time, awaiting each response before the next,
+  // and always converges on the most recent PGN.
+  async _flushSaves() {
+    this._saving = true;
+    try {
+      while (!this.finished && this._pendingPgn !== this._lastSavedPgn) {
+        const pgn = this._pendingPgn;
+        await api('/game/save', 'POST', {
+          gameId: this.id,
+          playerId: player.id,
+          playerName: player.display_name,
+          playerColor: this.humanColor,
+          aiLevel: this.depth,
+          pgn
+        });
+        this._lastSavedPgn = pgn;
+      }
+    } catch {
+      // Network hiccup — the next move's save() will retry from the latest state.
+    } finally {
+      this._saving = false;
+    }
   }
 
   render() {
@@ -601,6 +627,9 @@ class AiGame {
       outcome = 'win';
     else outcome = 'loss';
 
+    // Make sure any in-flight autosave lands before the finishing upsert, so a
+    // late save can't rewind the PGN after the game is recorded as finished.
+    await this._saveChain.catch(() => {});
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
       gameId: this.id,
@@ -643,6 +672,7 @@ class AiGame {
 
   async endGameResign() {
     const result = this.humanColor === 'w' ? '0-1' : '1-0';
+    await this._saveChain.catch(() => {});
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
       gameId: this.id, playerId: player.id, playerName: player.display_name,
