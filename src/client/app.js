@@ -467,8 +467,13 @@ class AiGame {
     this.humanColor = humanColor;
     this.aiColor = humanColor === 'w' ? 'b' : 'w';
     this.rating = player ? player.rating : 1000;
-    // Keep the difficulty a resumed game was started at, if known.
-    this.depth = (resume && resume.aiLevel) || ratingToAiDepth(this.rating);
+    // Keep the difficulty a resumed game was started at, if known. Coerce to a
+    // sane number — never trust the stored value, since it ends up in the board
+    // markup for the Computer seat.
+    const resumedLevel = resume ? Number(resume.aiLevel) : NaN;
+    this.depth = Number.isFinite(resumedLevel) && resumedLevel > 0
+      ? resumedLevel
+      : ratingToAiDepth(this.rating);
     this.blunder = ratingToBlunderChance(this.rating);
     this.finished = false;
     // Autosave sequencing: only one /game/save is ever in flight at a time, so

@@ -70,6 +70,7 @@ async function handleApi(request, env, url) {
     await ensurePlayer(env, b.playerId, b.playerName);
     const t = now();
     const ply = Math.max(0, Math.floor(Number(b.ply)) || 0);
+    const aiLevel = Math.max(1, Math.floor(Number(b.aiLevel)) || 1);
     const whiteId = b.playerColor === 'w' ? b.playerId : null;
     const blackId = b.playerColor === 'b' ? b.playerId : null;
     const whiteName = b.playerColor === 'w' ? (b.playerName || 'You') : 'Computer';
@@ -83,7 +84,7 @@ async function handleApi(request, env, url) {
        VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
        ON CONFLICT(id) DO UPDATE SET pgn = excluded.pgn, ply = excluded.ply, updated_at = excluded.updated_at
          WHERE games.result IS NULL AND excluded.ply >= COALESCE(games.ply, -1)`
-    ).bind(b.gameId, whiteId, blackId, whiteName, blackName, b.aiLevel, b.pgn || '', ply, t, t).run();
+    ).bind(b.gameId, whiteId, blackId, whiteName, blackName, aiLevel, b.pgn || '', ply, t, t).run();
     return json({ ok: true });
   }
 
@@ -128,6 +129,7 @@ async function handleApi(request, env, url) {
     const t = now();
     const gameId = body.gameId || uuid();
     const ply = Math.max(0, Math.floor(Number(body.ply)) || 0);
+    const aiLevel = Math.max(1, Math.floor(Number(body.aiLevel)) || 1);
 
     // Record the finished game first, upserting by id so it updates the same
     // row that was being saved in-progress. The `WHERE games.result IS NULL`
@@ -153,7 +155,7 @@ async function handleApi(request, env, url) {
       body.playerColor === 'b' ? player.id : null,
       body.playerColor === 'w' ? player.display_name : 'Computer',
       body.playerColor === 'b' ? player.display_name : 'Computer',
-      body.aiLevel, body.result, body.pgn || '', ply,
+      aiLevel, body.result, body.pgn || '', ply,
       player.rating, player.rating, upd.rating, upd.rating, t, t, t
     ).run();
 
