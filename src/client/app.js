@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { ratingToAiDepth, ratingToBlunderChance } from '../shared/rating.js';
+import { randomName } from '../shared/names.js';
 
 // ---------------------------------------------------------------------------
 // Player identity (anonymous device token in localStorage)
@@ -27,7 +28,8 @@ async function api(path, method = 'GET', body) {
 async function ensurePlayer(name) {
   const { player: p } = await api('/player', 'POST', {
     id: player ? player.id : undefined,
-    name: name || (player ? player.display_name : undefined)
+    // New players get a fun generated name instead of "Anonymous Knight".
+    name: name || (player ? player.display_name : randomName())
   });
   player = p;
   saveLocalPlayer(p);
@@ -108,10 +110,18 @@ function route() {
 
 window.addEventListener('hashchange', route);
 
+// Navigate to a hash route ('' = home). Assigning the hash we're already on
+// does not fire hashchange, so render the route directly in that case — this
+// matters for games (e.g. resumed AI games) created while already on home.
+function navTo(target) {
+  if (location.hash.slice(1) === target) route();
+  else location.hash = target;
+}
+
 // global click handlers for masthead
 document.addEventListener('click', (e) => {
   const nav = e.target.closest('[data-nav]');
-  if (nav) { location.hash = nav.dataset.nav === 'home' ? '' : nav.dataset.nav; }
+  if (nav) { navTo(nav.dataset.nav === 'home' ? '' : nav.dataset.nav); }
   if (e.target.closest('[data-edit-name]')) editNameModal();
 });
 
@@ -141,6 +151,11 @@ async function renderHome() {
         </button>
       </div>
 
+      <div id="continue-wrap" style="display:none">
+        <div class="section-title">Continue Playing</div>
+        <div class="card" id="continue"></div>
+      </div>
+
       <div class="section-title">Top Knights</div>
       <div class="card" id="leaderboard">Loading…</div>
 
@@ -150,8 +165,46 @@ async function renderHome() {
 
   app.querySelector('#pvp-btn').addEventListener('click', startPvP);
 
+  loadActiveGames();
   loadLeaderboard();
   loadHistory();
+}
+
+// Unfinished games the player can jump back into.
+async function loadActiveGames() {
+  const wrap = app.querySelector('#continue-wrap');
+  const box = app.querySelector('#continue');
+  if (!box || !player) return;
+  let games;
+  try { ({ games } = await api('/games/active/' + player.id)); } catch { games = null; }
+  if (!games || !games.length) { if (wrap) wrap.style.display = 'none'; return; }
+  if (wrap) wrap.style.display = '';
+  box.innerHTML = games.map(g => {
+    const asWhite = g.white_id === player.id;
+    const oppRaw = asWhite ? g.black_name : g.white_name;
+    const opp = oppRaw || (g.mode === 'ai' ? 'Computer' : 'a friend');
+    let moves = 0;
+    try { const c = new Chess(); if (g.pgn) c.loadPgn(g.pgn); moves = c.history().length; } catch {}
+    const lvl = Number(g.ai_level);
+    const tag = g.mode === 'ai' ? `level ${Number.isFinite(lvl) ? lvl : '?'}` : 'friend';
+    return `
+      <div class="row">
+        <span class="who">${g.mode === 'ai' ? '🤖' : '🤝'} vs ${escapeHtml(opp)}
+          <small style="color:var(--ink-soft);font-weight:600">· ${moves} move${moves === 1 ? '' : 's'} · ${tag}</small></span>
+        <button class="btn gold small" data-resume="${escapeHtml(g.id)}">Resume</button>
+      </div>`;
+  }).join('');
+  box.querySelectorAll('[data-resume]').forEach(btn => {
+    btn.addEventListener('click', () => resumeGame(games.find(x => x.id === btn.dataset.resume)));
+  });
+}
+
+function resumeGame(g) {
+  if (!g) return;
+  if (g.mode === 'pvp') { location.hash = 'play/' + g.id; return; }
+  const humanColor = g.white_id === player.id ? 'w' : 'b';
+  if (currentGame) currentGame.dispose();
+  currentGame = new AiGame(humanColor, { id: g.id, pgn: g.pgn, aiLevel: g.ai_level });
 }
 
 async function loadLeaderboard() {
@@ -200,20 +253,30 @@ async function loadHistory() {
 // Name modal
 // ---------------------------------------------------------------------------
 function editNameModal() {
+  // Suggest a fun name for brand-new players; keep the current one otherwise.
+  const suggestion = player ? player.display_name : randomName();
   const overlay = el(`
     <div class="overlay">
       <div class="card modal">
         <h2>What's your name?</h2>
-        <p>Pick a name other players will see on the leaderboard.</p>
-        <input id="nm" maxlength="24" placeholder="e.g. Sir Pawnsalot" value="${player ? escapeHtml(player.display_name) : ''}" />
-        <button class="btn gold" id="save">Save</button>
+        <p>Pick a name other players will see on the leaderboard — or roll the dice for a fun one.</p>
+        <input id="nm" maxlength="24" placeholder="e.g. Sneaky Knight" value="${escapeHtml(suggestion)}" />
+        <div class="btn-row">
+          <button class="btn ghost" id="shuffle">🎲 Surprise me</button>
+          <button class="btn gold" id="save">Save</button>
+        </div>
       </div>
     </div>`);
   document.body.appendChild(overlay);
   const input = overlay.querySelector('#nm');
   input.focus();
+  input.select();
+  overlay.querySelector('#shuffle').addEventListener('click', () => {
+    input.value = randomName();
+    input.focus();
+  });
   overlay.querySelector('#save').addEventListener('click', async () => {
-    const name = input.value.trim() || 'Anonymous Knight';
+    const name = input.value.trim() || randomName();
     await ensurePlayer(name);
     overlay.remove();
     route();
@@ -397,19 +460,73 @@ function renderAiSetup() {
 }
 
 class AiGame {
-  constructor(humanColor) {
+  constructor(humanColor, resume = null) {
+    this.id = (resume && resume.id) || crypto.randomUUID();
     this.chess = new Chess();
+    if (resume && resume.pgn) { try { this.chess.loadPgn(resume.pgn); } catch {} }
     this.humanColor = humanColor;
     this.aiColor = humanColor === 'w' ? 'b' : 'w';
     this.rating = player ? player.rating : 1000;
-    this.depth = ratingToAiDepth(this.rating);
+    // Keep the difficulty a resumed game was started at, if known. Coerce to a
+    // sane number — never trust the stored value, since it ends up in the board
+    // markup for the Computer seat.
+    const resumedLevel = resume ? Number(resume.aiLevel) : NaN;
+    this.depth = Number.isFinite(resumedLevel) && resumedLevel > 0
+      ? resumedLevel
+      : ratingToAiDepth(this.rating);
     this.blunder = ratingToBlunderChance(this.rating);
     this.finished = false;
+    // Autosave sequencing: only one /game/save is ever in flight at a time, so
+    // saves reach the worker strictly in order and a stale PGN can't overwrite
+    // a newer one.
+    this._pendingPgn = null;
+    this._pendingPly = 0;
+    this._lastSavedPgn = null;
+    this._saving = false;
+    this._saveChain = Promise.resolve();
     this.worker = new Worker('/ai-worker.js', { type: 'module' });
     this.worker.onmessage = (e) => this.onAiMove(e.data.move);
     this.thinking = false;
     this.render();
-    if (this.aiColor === 'w') this.requestAi();
+    this.afterMove({ silent: true }); // paint move list + status for resumed games
+    this.save();
+    // Let the computer move if it's its turn (fresh game as White, or resumed).
+    if (!this.chess.isGameOver() && this.chess.turn() === this.aiColor) this.requestAi();
+  }
+
+  // Persist in-progress state so the game can be resumed after a reload.
+  // Records the latest PGN and (re)starts the sender if it isn't already running.
+  save() {
+    if (this.finished) return;
+    this._pendingPgn = this.chess.pgn();
+    this._pendingPly = this.chess.history().length;
+    if (!this._saving) this._saveChain = this._flushSaves();
+  }
+
+  // Sends queued saves one at a time, awaiting each response before the next,
+  // and always converges on the most recent PGN.
+  async _flushSaves() {
+    this._saving = true;
+    try {
+      while (!this.finished && this._pendingPgn !== this._lastSavedPgn) {
+        const pgn = this._pendingPgn;
+        const ply = this._pendingPly;
+        await api('/game/save', 'POST', {
+          gameId: this.id,
+          playerId: player.id,
+          playerName: player.display_name,
+          playerColor: this.humanColor,
+          aiLevel: this.depth,
+          pgn,
+          ply
+        });
+        this._lastSavedPgn = pgn;
+      }
+    } catch {
+      // Network hiccup — the next move's save() will retry from the latest state.
+    } finally {
+      this._saving = false;
+    }
   }
 
   render() {
@@ -480,11 +597,12 @@ class AiGame {
     this.afterMove();
   }
 
-  afterMove() {
+  afterMove(opts = {}) {
     app.querySelector('#moves').innerHTML = renderMoves(this.chess);
     app.querySelector('#moves').scrollTop = 1e9;
     this.updateStatus();
-    if (this.chess.isGameOver()) this.endGame();
+    if (this.chess.isGameOver()) { if (!opts.silent) this.endGame(); return; }
+    if (!opts.silent) this.save();
   }
 
   updateStatus() {
@@ -518,14 +636,19 @@ class AiGame {
       outcome = 'win';
     else outcome = 'loss';
 
+    // Make sure any in-flight autosave lands before the finishing upsert, so a
+    // late save can't rewind the PGN after the game is recorded as finished.
+    await this._saveChain.catch(() => {});
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
+      gameId: this.id,
       playerId: player.id,
       playerName: player.display_name,
       playerColor: this.humanColor,
       result,
       aiLevel: this.depth,
-      pgn: this.chess.pgn()
+      pgn: this.chess.pgn(),
+      ply: this.chess.history().length
     });
     if (updated) { player = updated; saveLocalPlayer(updated); }
     const delta = Math.round((player.rating) - before);
@@ -548,7 +671,7 @@ class AiGame {
       </div>`);
     document.body.appendChild(overlay);
     overlay.querySelector('#again').addEventListener('click', () => { overlay.remove(); startAiGame(this.humanColor); });
-    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); location.hash = ''; });
+    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); navTo(''); });
   }
 
   resign() {
@@ -559,10 +682,12 @@ class AiGame {
 
   async endGameResign() {
     const result = this.humanColor === 'w' ? '0-1' : '1-0';
+    await this._saveChain.catch(() => {});
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
-      playerId: player.id, playerName: player.display_name,
-      playerColor: this.humanColor, result, aiLevel: this.depth, pgn: this.chess.pgn()
+      gameId: this.id, playerId: player.id, playerName: player.display_name,
+      playerColor: this.humanColor, result, aiLevel: this.depth,
+      pgn: this.chess.pgn(), ply: this.chess.history().length
     });
     if (updated) { player = updated; saveLocalPlayer(updated); }
     this.showResult('loss', Math.round(player.rating - before));
@@ -781,7 +906,7 @@ class PvpGame {
       </div>`);
     document.body.appendChild(overlay);
     overlay.querySelector('#rematch').addEventListener('click', () => { overlay.remove(); startPvP(); });
-    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); location.hash = ''; });
+    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); navTo(''); });
   }
 
   dispose() { if (this.ws) { this.finished = true; this.ws.close(); } }
@@ -797,13 +922,14 @@ async function renderPvP(roomId) {
 // Boot
 // ---------------------------------------------------------------------------
 (async function boot() {
-  await ensurePlayer();
-  if (player.display_name === 'Anonymous Knight' && !sessionStorage.getItem('greeted')) {
+  const isNewPlayer = !player; // no player stored locally yet → first visit
+  await ensurePlayer();         // assigns a fun generated name for new players
+  route();
+  // Greet first-time visitors with the name modal so they can keep their
+  // generated name, roll for another, or enter their own.
+  if (isNewPlayer && !sessionStorage.getItem('greeted')) {
     sessionStorage.setItem('greeted', '1');
-    route();
     editNameModal();
-  } else {
-    route();
   }
   refreshPlayer();
 })();

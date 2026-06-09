@@ -1,4 +1,5 @@
 import { updateRating } from '../shared/rating.js';
+import { randomName } from '../shared/names.js';
 
 // ---- Helpers ---------------------------------------------------------------
 
@@ -22,7 +23,7 @@ async function ensurePlayer(env, id, name) {
     await env.DB.prepare(
       `INSERT INTO players (id, display_name, created_at, updated_at)
        VALUES (?, ?, ?, ?)`
-    ).bind(id, name || 'Anonymous Knight', t, t).run();
+    ).bind(id, name || randomName(), t, t).run();
     row = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
   } else if (name && name !== row.display_name) {
     await env.DB.prepare('UPDATE players SET display_name = ?, updated_at = ? WHERE id = ?')
@@ -50,6 +51,41 @@ async function handleApi(request, env, url) {
     const player = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
     if (!player) return json({ error: 'not found' }, 404);
     return json({ player });
+  }
+
+  // In-progress games a player can resume.
+  if (path.startsWith('/games/active/') && request.method === 'GET') {
+    const id = path.split('/')[3];
+    const { results } = await env.DB.prepare(
+      `SELECT id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, created_at, updated_at
+       FROM games WHERE (white_id = ? OR black_id = ?) AND result IS NULL
+       ORDER BY updated_at DESC LIMIT 20`
+    ).bind(id, id).all();
+    return json({ games: results });
+  }
+
+  // Save (upsert) the progress of an in-progress AI game so it can be resumed.
+  if (path === '/game/save' && request.method === 'POST') {
+    const b = await request.json(); // { gameId, playerId, playerName, playerColor, aiLevel, pgn, ply }
+    await ensurePlayer(env, b.playerId, b.playerName);
+    const t = now();
+    const ply = Math.max(0, Math.floor(Number(b.ply)) || 0);
+    const aiLevel = Math.max(1, Math.floor(Number(b.aiLevel)) || 1);
+    const whiteId = b.playerColor === 'w' ? b.playerId : null;
+    const blackId = b.playerColor === 'b' ? b.playerId : null;
+    const whiteName = b.playerColor === 'w' ? (b.playerName || 'You') : 'Computer';
+    const blackName = b.playerColor === 'b' ? (b.playerName || 'You') : 'Computer';
+    // Only advance an in-progress game, and only when this save is at least as
+    // far along as the stored one. This makes the saved PGN monotonic, so a
+    // stale or post-finish save (e.g. the same game open in two tabs) can never
+    // rewind the moves or overwrite a finished game.
+    await env.DB.prepare(
+      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, ply, result, created_at, updated_at)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET pgn = excluded.pgn, ply = excluded.ply, updated_at = excluded.updated_at
+         WHERE games.result IS NULL AND excluded.ply >= COALESCE(games.ply, -1)`
+    ).bind(b.gameId, whiteId, blackId, whiteName, blackName, aiLevel, b.pgn || '', ply, t, t).run();
+    return json({ ok: true });
   }
 
   // Recent games for a player.
@@ -91,6 +127,44 @@ async function handleApi(request, env, url) {
     const upd = updateRating(player, opponentRating, score);
 
     const t = now();
+    const gameId = body.gameId || uuid();
+    const ply = Math.max(0, Math.floor(Number(body.ply)) || 0);
+    const aiLevel = Math.max(1, Math.floor(Number(body.aiLevel)) || 1);
+
+    // Record the finished game first, upserting by id so it updates the same
+    // row that was being saved in-progress. The `WHERE games.result IS NULL`
+    // guard means only the request that actually transitions the game to
+    // finished writes — so a duplicate finish (e.g. the same game open in two
+    // tabs) is a no-op here and, crucially, does not re-score the player below.
+    const res = await env.DB.prepare(
+      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
+        ai_level, result, pgn, ply, white_rating_before, black_rating_before,
+        white_rating_after, black_rating_after, created_at, updated_at, finished_at)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         result = excluded.result, pgn = excluded.pgn, ply = excluded.ply,
+         white_rating_before = excluded.white_rating_before,
+         black_rating_before = excluded.black_rating_before,
+         white_rating_after = excluded.white_rating_after,
+         black_rating_after = excluded.black_rating_after,
+         updated_at = excluded.updated_at, finished_at = excluded.finished_at
+       WHERE games.result IS NULL`
+    ).bind(
+      gameId,
+      body.playerColor === 'w' ? player.id : null,
+      body.playerColor === 'b' ? player.id : null,
+      body.playerColor === 'w' ? player.display_name : 'Computer',
+      body.playerColor === 'b' ? player.display_name : 'Computer',
+      aiLevel, body.result, body.pgn || '', ply,
+      player.rating, player.rating, upd.rating, upd.rating, t, t, t
+    ).run();
+
+    // Already finished (duplicate finish) → don't score it again.
+    if (!(res.meta && res.meta.changes > 0)) {
+      const current = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(player.id).first();
+      return json({ player: current || player });
+    }
+
     await env.DB.prepare(
       `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
         wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ?
@@ -101,22 +175,6 @@ async function handleApi(request, env, url) {
       score === 0 ? 1 : 0,
       score === 0.5 ? 1 : 0,
       t, player.id
-    ).run();
-
-    const gameId = uuid();
-    await env.DB.prepare(
-      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
-        ai_level, result, pgn, white_rating_before, black_rating_before,
-        white_rating_after, black_rating_after, created_at, finished_at)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      gameId,
-      body.playerColor === 'w' ? player.id : null,
-      body.playerColor === 'b' ? player.id : null,
-      body.playerColor === 'w' ? player.display_name : 'Computer',
-      body.playerColor === 'b' ? player.display_name : 'Computer',
-      body.aiLevel, body.result, body.pgn || '',
-      player.rating, player.rating, upd.rating, upd.rating, t, t
     ).run();
 
     return json({ player: { ...player, rating: upd.rating, rd: upd.rd } });
