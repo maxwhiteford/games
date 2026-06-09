@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { updateRating } from '../shared/rating.js';
+import { randomName } from '../shared/names.js';
 
 // One instance per PvP room. Holds the authoritative game state, relays moves
 // between the two connected players in real time, and writes the final result
@@ -94,7 +95,7 @@ export class GameRoom {
     ws.accept();
     const url = new URL(request.url);
     const playerId = url.searchParams.get('playerId') || crypto.randomUUID();
-    const name = url.searchParams.get('name') || 'Anonymous Knight';
+    const name = url.searchParams.get('name') || randomName();
 
     // Assign a color: first comer is white, second is black, others spectate.
     let color = null;

@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { ratingToAiDepth, ratingToBlunderChance } from '../shared/rating.js';
+import { randomName } from '../shared/names.js';
 
 // ---------------------------------------------------------------------------
 // Player identity (anonymous device token in localStorage)
@@ -27,7 +28,8 @@ async function api(path, method = 'GET', body) {
 async function ensurePlayer(name) {
   const { player: p } = await api('/player', 'POST', {
     id: player ? player.id : undefined,
-    name: name || (player ? player.display_name : undefined)
+    // New players get a fun generated name instead of "Anonymous Knight".
+    name: name || (player ? player.display_name : randomName())
   });
   player = p;
   saveLocalPlayer(p);
@@ -251,20 +253,30 @@ async function loadHistory() {
 // Name modal
 // ---------------------------------------------------------------------------
 function editNameModal() {
+  // Suggest a fun name for brand-new players; keep the current one otherwise.
+  const suggestion = player ? player.display_name : randomName();
   const overlay = el(`
     <div class="overlay">
       <div class="card modal">
         <h2>What's your name?</h2>
-        <p>Pick a name other players will see on the leaderboard.</p>
-        <input id="nm" maxlength="24" placeholder="e.g. Sir Pawnsalot" value="${player ? escapeHtml(player.display_name) : ''}" />
-        <button class="btn gold" id="save">Save</button>
+        <p>Pick a name other players will see on the leaderboard — or roll the dice for a fun one.</p>
+        <input id="nm" maxlength="24" placeholder="e.g. Sneaky Knight" value="${escapeHtml(suggestion)}" />
+        <div class="btn-row">
+          <button class="btn ghost" id="shuffle">🎲 Surprise me</button>
+          <button class="btn gold" id="save">Save</button>
+        </div>
       </div>
     </div>`);
   document.body.appendChild(overlay);
   const input = overlay.querySelector('#nm');
   input.focus();
+  input.select();
+  overlay.querySelector('#shuffle').addEventListener('click', () => {
+    input.value = randomName();
+    input.focus();
+  });
   overlay.querySelector('#save').addEventListener('click', async () => {
-    const name = input.value.trim() || 'Anonymous Knight';
+    const name = input.value.trim() || randomName();
     await ensurePlayer(name);
     overlay.remove();
     route();
@@ -869,13 +881,14 @@ async function renderPvP(roomId) {
 // Boot
 // ---------------------------------------------------------------------------
 (async function boot() {
-  await ensurePlayer();
-  if (player.display_name === 'Anonymous Knight' && !sessionStorage.getItem('greeted')) {
+  const isNewPlayer = !player; // no player stored locally yet → first visit
+  await ensurePlayer();         // assigns a fun generated name for new players
+  route();
+  // Greet first-time visitors with the name modal so they can keep their
+  // generated name, roll for another, or enter their own.
+  if (isNewPlayer && !sessionStorage.getItem('greeted')) {
     sessionStorage.setItem('greeted', '1');
-    route();
     editNameModal();
-  } else {
-    route();
   }
   refreshPlayer();
 })();

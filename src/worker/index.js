@@ -1,4 +1,5 @@
 import { updateRating } from '../shared/rating.js';
+import { randomName } from '../shared/names.js';
 
 // ---- Helpers ---------------------------------------------------------------
 
@@ -22,7 +23,7 @@ async function ensurePlayer(env, id, name) {
     await env.DB.prepare(
       `INSERT INTO players (id, display_name, created_at, updated_at)
        VALUES (?, ?, ?, ?)`
-    ).bind(id, name || 'Anonymous Knight', t, t).run();
+    ).bind(id, name || randomName(), t, t).run();
     row = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
   } else if (name && name !== row.display_name) {
     await env.DB.prepare('UPDATE players SET display_name = ?, updated_at = ? WHERE id = ?')
