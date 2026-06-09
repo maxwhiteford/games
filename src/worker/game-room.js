@@ -54,12 +54,16 @@ export class GameRoom {
          ON CONFLICT(id) DO UPDATE SET
            white_id = excluded.white_id, black_id = excluded.black_id,
            white_name = excluded.white_name, black_name = excluded.black_name,
-           pgn = excluded.pgn, result = excluded.result,
+           pgn = excluded.pgn,
+           -- Never let an in-progress write (result/finished_at = NULL) clobber a
+           -- completed game's result, e.g. when someone reconnects to a finished room.
+           result = COALESCE(excluded.result, games.result),
            white_rating_before = COALESCE(excluded.white_rating_before, games.white_rating_before),
            black_rating_before = COALESCE(excluded.black_rating_before, games.black_rating_before),
            white_rating_after = COALESCE(excluded.white_rating_after, games.white_rating_after),
            black_rating_after = COALESCE(excluded.black_rating_after, games.black_rating_after),
-           updated_at = excluded.updated_at, finished_at = excluded.finished_at`
+           updated_at = excluded.updated_at,
+           finished_at = COALESCE(excluded.finished_at, games.finished_at)`
       ).bind(
         this.roomId,
         w ? w.id : null, b ? b.id : null,
