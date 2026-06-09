@@ -108,10 +108,18 @@ function route() {
 
 window.addEventListener('hashchange', route);
 
+// Navigate to a hash route ('' = home). Assigning the hash we're already on
+// does not fire hashchange, so render the route directly in that case — this
+// matters for games (e.g. resumed AI games) created while already on home.
+function navTo(target) {
+  if (location.hash.slice(1) === target) route();
+  else location.hash = target;
+}
+
 // global click handlers for masthead
 document.addEventListener('click', (e) => {
   const nav = e.target.closest('[data-nav]');
-  if (nav) { location.hash = nav.dataset.nav === 'home' ? '' : nav.dataset.nav; }
+  if (nav) { navTo(nav.dataset.nav === 'home' ? '' : nav.dataset.nav); }
   if (e.target.closest('[data-edit-name]')) editNameModal();
 });
 
@@ -175,12 +183,13 @@ async function loadActiveGames() {
     const opp = oppRaw || (g.mode === 'ai' ? 'Computer' : 'a friend');
     let moves = 0;
     try { const c = new Chess(); if (g.pgn) c.loadPgn(g.pgn); moves = c.history().length; } catch {}
-    const tag = g.mode === 'ai' ? `level ${g.ai_level || '?'}` : 'friend';
+    const lvl = Number(g.ai_level);
+    const tag = g.mode === 'ai' ? `level ${Number.isFinite(lvl) ? lvl : '?'}` : 'friend';
     return `
       <div class="row">
         <span class="who">${g.mode === 'ai' ? '🤖' : '🤝'} vs ${escapeHtml(opp)}
           <small style="color:var(--ink-soft);font-weight:600">· ${moves} move${moves === 1 ? '' : 's'} · ${tag}</small></span>
-        <button class="btn gold small" data-resume="${g.id}">Resume</button>
+        <button class="btn gold small" data-resume="${escapeHtml(g.id)}">Resume</button>
       </div>`;
   }).join('');
   box.querySelectorAll('[data-resume]').forEach(btn => {
@@ -611,7 +620,7 @@ class AiGame {
       </div>`);
     document.body.appendChild(overlay);
     overlay.querySelector('#again').addEventListener('click', () => { overlay.remove(); startAiGame(this.humanColor); });
-    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); location.hash = ''; });
+    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); navTo(''); });
   }
 
   resign() {
@@ -844,7 +853,7 @@ class PvpGame {
       </div>`);
     document.body.appendChild(overlay);
     overlay.querySelector('#rematch').addEventListener('click', () => { overlay.remove(); startPvP(); });
-    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); location.hash = ''; });
+    overlay.querySelector('#home').addEventListener('click', () => { overlay.remove(); navTo(''); });
   }
 
   dispose() { if (this.ws) { this.finished = true; this.ws.close(); } }
