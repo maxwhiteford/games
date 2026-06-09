@@ -66,18 +66,24 @@ async function handleApi(request, env, url) {
 
   // Save (upsert) the progress of an in-progress AI game so it can be resumed.
   if (path === '/game/save' && request.method === 'POST') {
-    const b = await request.json(); // { gameId, playerId, playerName, playerColor, aiLevel, pgn }
+    const b = await request.json(); // { gameId, playerId, playerName, playerColor, aiLevel, pgn, ply }
     await ensurePlayer(env, b.playerId, b.playerName);
     const t = now();
+    const ply = Math.max(0, Math.floor(Number(b.ply)) || 0);
     const whiteId = b.playerColor === 'w' ? b.playerId : null;
     const blackId = b.playerColor === 'b' ? b.playerId : null;
     const whiteName = b.playerColor === 'w' ? (b.playerName || 'You') : 'Computer';
     const blackName = b.playerColor === 'b' ? (b.playerName || 'You') : 'Computer';
+    // Only advance an in-progress game, and only when this save is at least as
+    // far along as the stored one. This makes the saved PGN monotonic, so a
+    // stale or post-finish save (e.g. the same game open in two tabs) can never
+    // rewind the moves or overwrite a finished game.
     await env.DB.prepare(
-      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, result, created_at, updated_at)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, NULL, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET pgn = excluded.pgn, updated_at = excluded.updated_at`
-    ).bind(b.gameId, whiteId, blackId, whiteName, blackName, b.aiLevel, b.pgn || '', t, t).run();
+      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, ply, result, created_at, updated_at)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET pgn = excluded.pgn, ply = excluded.ply, updated_at = excluded.updated_at
+         WHERE games.result IS NULL AND excluded.ply >= COALESCE(games.ply, -1)`
+    ).bind(b.gameId, whiteId, blackId, whiteName, blackName, b.aiLevel, b.pgn || '', ply, t, t).run();
     return json({ ok: true });
   }
 
@@ -135,13 +141,14 @@ async function handleApi(request, env, url) {
     // Upsert by game id so a finished game updates the same row that was being
     // saved in-progress (rather than leaving a dangling "active" game behind).
     const gameId = body.gameId || uuid();
+    const ply = Math.max(0, Math.floor(Number(body.ply)) || 0);
     await env.DB.prepare(
       `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
-        ai_level, result, pgn, white_rating_before, black_rating_before,
+        ai_level, result, pgn, ply, white_rating_before, black_rating_before,
         white_rating_after, black_rating_after, created_at, updated_at, finished_at)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         result = excluded.result, pgn = excluded.pgn,
+         result = excluded.result, pgn = excluded.pgn, ply = excluded.ply,
          white_rating_before = excluded.white_rating_before,
          black_rating_before = excluded.black_rating_before,
          white_rating_after = excluded.white_rating_after,
@@ -153,7 +160,7 @@ async function handleApi(request, env, url) {
       body.playerColor === 'b' ? player.id : null,
       body.playerColor === 'w' ? player.display_name : 'Computer',
       body.playerColor === 'b' ? player.display_name : 'Computer',
-      body.aiLevel, body.result, body.pgn || '',
+      body.aiLevel, body.result, body.pgn || '', ply,
       player.rating, player.rating, upd.rating, upd.rating, t, t, t
     ).run();
 

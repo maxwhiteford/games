@@ -475,6 +475,7 @@ class AiGame {
     // saves reach the worker strictly in order and a stale PGN can't overwrite
     // a newer one.
     this._pendingPgn = null;
+    this._pendingPly = 0;
     this._lastSavedPgn = null;
     this._saving = false;
     this._saveChain = Promise.resolve();
@@ -493,6 +494,7 @@ class AiGame {
   save() {
     if (this.finished) return;
     this._pendingPgn = this.chess.pgn();
+    this._pendingPly = this.chess.history().length;
     if (!this._saving) this._saveChain = this._flushSaves();
   }
 
@@ -503,13 +505,15 @@ class AiGame {
     try {
       while (!this.finished && this._pendingPgn !== this._lastSavedPgn) {
         const pgn = this._pendingPgn;
+        const ply = this._pendingPly;
         await api('/game/save', 'POST', {
           gameId: this.id,
           playerId: player.id,
           playerName: player.display_name,
           playerColor: this.humanColor,
           aiLevel: this.depth,
-          pgn
+          pgn,
+          ply
         });
         this._lastSavedPgn = pgn;
       }
@@ -638,7 +642,8 @@ class AiGame {
       playerColor: this.humanColor,
       result,
       aiLevel: this.depth,
-      pgn: this.chess.pgn()
+      pgn: this.chess.pgn(),
+      ply: this.chess.history().length
     });
     if (updated) { player = updated; saveLocalPlayer(updated); }
     const delta = Math.round((player.rating) - before);
@@ -676,7 +681,8 @@ class AiGame {
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
       gameId: this.id, playerId: player.id, playerName: player.display_name,
-      playerColor: this.humanColor, result, aiLevel: this.depth, pgn: this.chess.pgn()
+      playerColor: this.humanColor, result, aiLevel: this.depth,
+      pgn: this.chess.pgn(), ply: this.chess.history().length
     });
     if (updated) { player = updated; saveLocalPlayer(updated); }
     this.showResult('loss', Math.round(player.rating - before));

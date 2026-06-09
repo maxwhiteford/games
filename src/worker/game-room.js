@@ -47,14 +47,14 @@ export class GameRoom {
     const t = Date.now();
     try {
       await this.env.DB.prepare(
-        `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, pgn,
+        `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, pgn, ply,
            result, white_rating_before, black_rating_before, white_rating_after, black_rating_after,
            created_at, updated_at, finished_at)
-         VALUES (?, 'pvp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, 'pvp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            white_id = excluded.white_id, black_id = excluded.black_id,
            white_name = excluded.white_name, black_name = excluded.black_name,
-           pgn = excluded.pgn,
+           pgn = excluded.pgn, ply = excluded.ply,
            -- Never let an in-progress write (result/finished_at = NULL) clobber a
            -- completed game's result, e.g. when someone reconnects to a finished room.
            result = COALESCE(excluded.result, games.result),
@@ -68,7 +68,7 @@ export class GameRoom {
         this.roomId,
         w ? w.id : null, b ? b.id : null,
         w ? w.name : null, b ? b.name : null,
-        this.chess.pgn(), result,
+        this.chess.pgn(), this.chess.history().length, result,
         ratings ? ratings.white.before : null,
         ratings ? ratings.black.before : null,
         ratings ? ratings.white.after : null,
