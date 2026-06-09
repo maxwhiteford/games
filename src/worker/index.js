@@ -126,23 +126,15 @@ async function handleApi(request, env, url) {
     const upd = updateRating(player, opponentRating, score);
 
     const t = now();
-    await env.DB.prepare(
-      `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
-        wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ?
-       WHERE id = ?`
-    ).bind(
-      upd.rating, upd.rd,
-      score === 1 ? 1 : 0,
-      score === 0 ? 1 : 0,
-      score === 0.5 ? 1 : 0,
-      t, player.id
-    ).run();
-
-    // Upsert by game id so a finished game updates the same row that was being
-    // saved in-progress (rather than leaving a dangling "active" game behind).
     const gameId = body.gameId || uuid();
     const ply = Math.max(0, Math.floor(Number(body.ply)) || 0);
-    await env.DB.prepare(
+
+    // Record the finished game first, upserting by id so it updates the same
+    // row that was being saved in-progress. The `WHERE games.result IS NULL`
+    // guard means only the request that actually transitions the game to
+    // finished writes — so a duplicate finish (e.g. the same game open in two
+    // tabs) is a no-op here and, crucially, does not re-score the player below.
+    const res = await env.DB.prepare(
       `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
         ai_level, result, pgn, ply, white_rating_before, black_rating_before,
         white_rating_after, black_rating_after, created_at, updated_at, finished_at)
@@ -153,7 +145,8 @@ async function handleApi(request, env, url) {
          black_rating_before = excluded.black_rating_before,
          white_rating_after = excluded.white_rating_after,
          black_rating_after = excluded.black_rating_after,
-         updated_at = excluded.updated_at, finished_at = excluded.finished_at`
+         updated_at = excluded.updated_at, finished_at = excluded.finished_at
+       WHERE games.result IS NULL`
     ).bind(
       gameId,
       body.playerColor === 'w' ? player.id : null,
@@ -162,6 +155,24 @@ async function handleApi(request, env, url) {
       body.playerColor === 'b' ? player.display_name : 'Computer',
       body.aiLevel, body.result, body.pgn || '', ply,
       player.rating, player.rating, upd.rating, upd.rating, t, t, t
+    ).run();
+
+    // Already finished (duplicate finish) → don't score it again.
+    if (!(res.meta && res.meta.changes > 0)) {
+      const current = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(player.id).first();
+      return json({ player: current || player });
+    }
+
+    await env.DB.prepare(
+      `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
+        wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(
+      upd.rating, upd.rd,
+      score === 1 ? 1 : 0,
+      score === 0 ? 1 : 0,
+      score === 0.5 ? 1 : 0,
+      t, player.id
     ).run();
 
     return json({ player: { ...player, rating: upd.rating, rd: upd.rd } });
