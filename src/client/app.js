@@ -141,6 +141,11 @@ async function renderHome() {
         </button>
       </div>
 
+      <div id="continue-wrap" style="display:none">
+        <div class="section-title">Continue Playing</div>
+        <div class="card" id="continue"></div>
+      </div>
+
       <div class="section-title">Top Knights</div>
       <div class="card" id="leaderboard">Loading…</div>
 
@@ -150,8 +155,45 @@ async function renderHome() {
 
   app.querySelector('#pvp-btn').addEventListener('click', startPvP);
 
+  loadActiveGames();
   loadLeaderboard();
   loadHistory();
+}
+
+// Unfinished games the player can jump back into.
+async function loadActiveGames() {
+  const wrap = app.querySelector('#continue-wrap');
+  const box = app.querySelector('#continue');
+  if (!box || !player) return;
+  let games;
+  try { ({ games } = await api('/games/active/' + player.id)); } catch { games = null; }
+  if (!games || !games.length) { if (wrap) wrap.style.display = 'none'; return; }
+  if (wrap) wrap.style.display = '';
+  box.innerHTML = games.map(g => {
+    const asWhite = g.white_id === player.id;
+    const oppRaw = asWhite ? g.black_name : g.white_name;
+    const opp = oppRaw || (g.mode === 'ai' ? 'Computer' : 'a friend');
+    let moves = 0;
+    try { const c = new Chess(); if (g.pgn) c.loadPgn(g.pgn); moves = c.history().length; } catch {}
+    const tag = g.mode === 'ai' ? `level ${g.ai_level || '?'}` : 'friend';
+    return `
+      <div class="row">
+        <span class="who">${g.mode === 'ai' ? '🤖' : '🤝'} vs ${escapeHtml(opp)}
+          <small style="color:var(--ink-soft);font-weight:600">· ${moves} move${moves === 1 ? '' : 's'} · ${tag}</small></span>
+        <button class="btn gold small" data-resume="${g.id}">Resume</button>
+      </div>`;
+  }).join('');
+  box.querySelectorAll('[data-resume]').forEach(btn => {
+    btn.addEventListener('click', () => resumeGame(games.find(x => x.id === btn.dataset.resume)));
+  });
+}
+
+function resumeGame(g) {
+  if (!g) return;
+  if (g.mode === 'pvp') { location.hash = 'play/' + g.id; return; }
+  const humanColor = g.white_id === player.id ? 'w' : 'b';
+  if (currentGame) currentGame.dispose();
+  currentGame = new AiGame(humanColor, { id: g.id, pgn: g.pgn, aiLevel: g.ai_level });
 }
 
 async function loadLeaderboard() {
@@ -397,19 +439,38 @@ function renderAiSetup() {
 }
 
 class AiGame {
-  constructor(humanColor) {
+  constructor(humanColor, resume = null) {
+    this.id = (resume && resume.id) || crypto.randomUUID();
     this.chess = new Chess();
+    if (resume && resume.pgn) { try { this.chess.loadPgn(resume.pgn); } catch {} }
     this.humanColor = humanColor;
     this.aiColor = humanColor === 'w' ? 'b' : 'w';
     this.rating = player ? player.rating : 1000;
-    this.depth = ratingToAiDepth(this.rating);
+    // Keep the difficulty a resumed game was started at, if known.
+    this.depth = (resume && resume.aiLevel) || ratingToAiDepth(this.rating);
     this.blunder = ratingToBlunderChance(this.rating);
     this.finished = false;
     this.worker = new Worker('/ai-worker.js', { type: 'module' });
     this.worker.onmessage = (e) => this.onAiMove(e.data.move);
     this.thinking = false;
     this.render();
-    if (this.aiColor === 'w') this.requestAi();
+    this.afterMove({ silent: true }); // paint move list + status for resumed games
+    this.save();
+    // Let the computer move if it's its turn (fresh game as White, or resumed).
+    if (!this.chess.isGameOver() && this.chess.turn() === this.aiColor) this.requestAi();
+  }
+
+  // Persist in-progress state so the game can be resumed after a reload.
+  save() {
+    if (this.finished) return;
+    api('/game/save', 'POST', {
+      gameId: this.id,
+      playerId: player.id,
+      playerName: player.display_name,
+      playerColor: this.humanColor,
+      aiLevel: this.depth,
+      pgn: this.chess.pgn()
+    }).catch(() => {});
   }
 
   render() {
@@ -480,11 +541,12 @@ class AiGame {
     this.afterMove();
   }
 
-  afterMove() {
+  afterMove(opts = {}) {
     app.querySelector('#moves').innerHTML = renderMoves(this.chess);
     app.querySelector('#moves').scrollTop = 1e9;
     this.updateStatus();
-    if (this.chess.isGameOver()) this.endGame();
+    if (this.chess.isGameOver()) { if (!opts.silent) this.endGame(); return; }
+    if (!opts.silent) this.save();
   }
 
   updateStatus() {
@@ -520,6 +582,7 @@ class AiGame {
 
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
+      gameId: this.id,
       playerId: player.id,
       playerName: player.display_name,
       playerColor: this.humanColor,
@@ -561,7 +624,7 @@ class AiGame {
     const result = this.humanColor === 'w' ? '0-1' : '1-0';
     const before = this.rating;
     const { player: updated } = await api('/game/ai/finish', 'POST', {
-      playerId: player.id, playerName: player.display_name,
+      gameId: this.id, playerId: player.id, playerName: player.display_name,
       playerColor: this.humanColor, result, aiLevel: this.depth, pgn: this.chess.pgn()
     });
     if (updated) { player = updated; saveLocalPlayer(updated); }

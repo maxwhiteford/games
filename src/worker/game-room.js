@@ -37,8 +37,49 @@ export class GameRoom {
     });
   }
 
+  // Mirror the room into the D1 `games` table (keyed by room id) so each player
+  // can find and resume it from the home screen. Best-effort: never block play.
+  async persistGameRow({ result = null, ratings = null } = {}) {
+    if (!this.roomId) return;
+    const w = this.players.w;
+    const b = this.players.b;
+    const t = Date.now();
+    try {
+      await this.env.DB.prepare(
+        `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, pgn,
+           result, white_rating_before, black_rating_before, white_rating_after, black_rating_after,
+           created_at, updated_at, finished_at)
+         VALUES (?, 'pvp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           white_id = excluded.white_id, black_id = excluded.black_id,
+           white_name = excluded.white_name, black_name = excluded.black_name,
+           pgn = excluded.pgn, result = excluded.result,
+           white_rating_before = COALESCE(excluded.white_rating_before, games.white_rating_before),
+           black_rating_before = COALESCE(excluded.black_rating_before, games.black_rating_before),
+           white_rating_after = COALESCE(excluded.white_rating_after, games.white_rating_after),
+           black_rating_after = COALESCE(excluded.black_rating_after, games.black_rating_after),
+           updated_at = excluded.updated_at, finished_at = excluded.finished_at`
+      ).bind(
+        this.roomId,
+        w ? w.id : null, b ? b.id : null,
+        w ? w.name : null, b ? b.name : null,
+        this.chess.pgn(), result,
+        ratings ? ratings.white.before : null,
+        ratings ? ratings.black.before : null,
+        ratings ? ratings.white.after : null,
+        ratings ? ratings.black.after : null,
+        t, t, result ? t : null
+      ).run();
+    } catch {
+      // Don't let a transient D1 hiccup interrupt the live game.
+    }
+  }
+
   async fetch(request) {
     await this.load();
+    // The room id is the path segment after /ws/. Capture it so we can mirror
+    // the game into D1 (for the player's "continue playing" list).
+    this.roomId = this.roomId || new URL(request.url).pathname.split('/')[2];
     const upgrade = request.headers.get('Upgrade');
     if (upgrade !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
@@ -76,6 +117,7 @@ export class GameRoom {
 
     if (this.players.w && this.players.b) this.started = true;
     this.persist();
+    this.persistGameRow();
 
     // Send initial state to the newcomer.
     this.send(ws, {
@@ -118,6 +160,7 @@ export class GameRoom {
         return;
       }
       await this.persist();
+      await this.persistGameRow();
       this.broadcast({
         type: 'move',
         move: result,
@@ -159,6 +202,7 @@ export class GameRoom {
     if (w && b && w.id !== b.id) {
       ratingInfo = await this.updateRatings(w.id, b.id, result);
     }
+    await this.persistGameRow({ result, ratings: ratingInfo });
 
     this.broadcast({
       type: 'gameover',
@@ -192,15 +236,9 @@ export class GameRoom {
         `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
           wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ? WHERE id = ?`
       ).bind(bUpd.rating, bUpd.rd, blackScore === 1 ? 1 : 0, blackScore === 0 ? 1 : 0,
-        blackScore === 0.5 ? 1 : 0, t, blackId),
-      env.DB.prepare(
-        `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
-          result, pgn, white_rating_before, black_rating_before,
-          white_rating_after, black_rating_after, created_at, finished_at)
-         VALUES (?, 'pvp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(crypto.randomUUID(), whiteId, blackId, white.display_name, black.display_name,
-        result, this.chess.pgn(), white.rating, black.rating, wUpd.rating, bUpd.rating, t, t)
+        blackScore === 0.5 ? 1 : 0, t, blackId)
     ]);
+    // The games row itself is written by persistGameRow() in finishGame().
 
     return {
       white: { id: whiteId, before: white.rating, after: wUpd.rating },

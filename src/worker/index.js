@@ -52,6 +52,34 @@ async function handleApi(request, env, url) {
     return json({ player });
   }
 
+  // In-progress games a player can resume.
+  if (path.startsWith('/games/active/') && request.method === 'GET') {
+    const id = path.split('/')[3];
+    const { results } = await env.DB.prepare(
+      `SELECT id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, created_at, updated_at
+       FROM games WHERE (white_id = ? OR black_id = ?) AND result IS NULL
+       ORDER BY updated_at DESC LIMIT 20`
+    ).bind(id, id).all();
+    return json({ games: results });
+  }
+
+  // Save (upsert) the progress of an in-progress AI game so it can be resumed.
+  if (path === '/game/save' && request.method === 'POST') {
+    const b = await request.json(); // { gameId, playerId, playerName, playerColor, aiLevel, pgn }
+    await ensurePlayer(env, b.playerId, b.playerName);
+    const t = now();
+    const whiteId = b.playerColor === 'w' ? b.playerId : null;
+    const blackId = b.playerColor === 'b' ? b.playerId : null;
+    const whiteName = b.playerColor === 'w' ? (b.playerName || 'You') : 'Computer';
+    const blackName = b.playerColor === 'b' ? (b.playerName || 'You') : 'Computer';
+    await env.DB.prepare(
+      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, result, created_at, updated_at)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET pgn = excluded.pgn, updated_at = excluded.updated_at`
+    ).bind(b.gameId, whiteId, blackId, whiteName, blackName, b.aiLevel, b.pgn || '', t, t).run();
+    return json({ ok: true });
+  }
+
   // Recent games for a player.
   if (path.startsWith('/games/') && request.method === 'GET') {
     const id = path.split('/')[2];
@@ -103,12 +131,21 @@ async function handleApi(request, env, url) {
       t, player.id
     ).run();
 
-    const gameId = uuid();
+    // Upsert by game id so a finished game updates the same row that was being
+    // saved in-progress (rather than leaving a dangling "active" game behind).
+    const gameId = body.gameId || uuid();
     await env.DB.prepare(
       `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
         ai_level, result, pgn, white_rating_before, black_rating_before,
-        white_rating_after, black_rating_after, created_at, finished_at)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        white_rating_after, black_rating_after, created_at, updated_at, finished_at)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         result = excluded.result, pgn = excluded.pgn,
+         white_rating_before = excluded.white_rating_before,
+         black_rating_before = excluded.black_rating_before,
+         white_rating_after = excluded.white_rating_after,
+         black_rating_after = excluded.black_rating_after,
+         updated_at = excluded.updated_at, finished_at = excluded.finished_at`
     ).bind(
       gameId,
       body.playerColor === 'w' ? player.id : null,
@@ -116,7 +153,7 @@ async function handleApi(request, env, url) {
       body.playerColor === 'w' ? player.display_name : 'Computer',
       body.playerColor === 'b' ? player.display_name : 'Computer',
       body.aiLevel, body.result, body.pgn || '',
-      player.rating, player.rating, upd.rating, upd.rating, t, t
+      player.rating, player.rating, upd.rating, upd.rating, t, t, t
     ).run();
 
     return json({ player: { ...player, rating: upd.rating, rd: upd.rd } });
