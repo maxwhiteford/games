@@ -1,0 +1,163 @@
+import { updateRating } from '../shared/rating.js';
+
+// ---- Helpers ---------------------------------------------------------------
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  });
+}
+
+function uuid() {
+  return crypto.randomUUID();
+}
+
+const now = () => Date.now();
+
+async function ensurePlayer(env, id, name) {
+  let row = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
+  if (!row) {
+    const t = now();
+    await env.DB.prepare(
+      `INSERT INTO players (id, display_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?)`
+    ).bind(id, name || 'Anonymous Knight', t, t).run();
+    row = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
+  } else if (name && name !== row.display_name) {
+    await env.DB.prepare('UPDATE players SET display_name = ?, updated_at = ? WHERE id = ?')
+      .bind(name, now(), id).run();
+    row.display_name = name;
+  }
+  return row;
+}
+
+// ---- API router ------------------------------------------------------------
+
+async function handleApi(request, env, url) {
+  const path = url.pathname.replace(/^\/api/, '');
+
+  // Create or fetch a player profile by device token.
+  if (path === '/player' && request.method === 'POST') {
+    const body = await request.json();
+    const id = body.id || uuid();
+    const player = await ensurePlayer(env, id, body.name);
+    return json({ player });
+  }
+
+  if (path.startsWith('/player/') && request.method === 'GET') {
+    const id = path.split('/')[2];
+    const player = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
+    if (!player) return json({ error: 'not found' }, 404);
+    return json({ player });
+  }
+
+  // Recent games for a player.
+  if (path.startsWith('/games/') && request.method === 'GET') {
+    const id = path.split('/')[2];
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM games WHERE (white_id = ? OR black_id = ?) AND result IS NOT NULL
+       ORDER BY finished_at DESC LIMIT 20`
+    ).bind(id, id).all();
+    return json({ games: results });
+  }
+
+  // Leaderboard.
+  if (path === '/leaderboard' && request.method === 'GET') {
+    const { results } = await env.DB.prepare(
+      `SELECT id, display_name, rating, games_played, wins, losses, draws
+       FROM players WHERE games_played > 0 ORDER BY rating DESC LIMIT 25`
+    ).all();
+    return json({ leaderboard: results });
+  }
+
+  // Report the result of a finished AI game and update the player's rating.
+  if (path === '/game/ai/finish' && request.method === 'POST') {
+    const body = await request.json(); // { playerId, playerColor, result, aiLevel, pgn }
+    const player = await ensurePlayer(env, body.playerId, body.playerName);
+
+    // Score from the human player's perspective.
+    let score;
+    if (body.result === '1/2-1/2') score = 0.5;
+    else if (
+      (body.result === '1-0' && body.playerColor === 'w') ||
+      (body.result === '0-1' && body.playerColor === 'b')
+    ) score = 1;
+    else score = 0;
+
+    // The AI is treated as an opponent rated equal to the player, so wins/losses
+    // adjust the rating around the player's current strength.
+    const opponentRating = player.rating;
+    const upd = updateRating(player, opponentRating, score);
+
+    const t = now();
+    await env.DB.prepare(
+      `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
+        wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(
+      upd.rating, upd.rd,
+      score === 1 ? 1 : 0,
+      score === 0 ? 1 : 0,
+      score === 0.5 ? 1 : 0,
+      t, player.id
+    ).run();
+
+    const gameId = uuid();
+    await env.DB.prepare(
+      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
+        ai_level, result, pgn, white_rating_before, black_rating_before,
+        white_rating_after, black_rating_after, created_at, finished_at)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      gameId,
+      body.playerColor === 'w' ? player.id : null,
+      body.playerColor === 'b' ? player.id : null,
+      body.playerColor === 'w' ? player.display_name : 'Computer',
+      body.playerColor === 'b' ? player.display_name : 'Computer',
+      body.aiLevel, body.result, body.pgn || '',
+      player.rating, player.rating, upd.rating, upd.rating, t, t
+    ).run();
+
+    return json({ player: { ...player, rating: upd.rating, rd: upd.rd } });
+  }
+
+  // Create a PvP room. Returns the room id (used to build a share link).
+  if (path === '/room' && request.method === 'POST') {
+    const body = await request.json();
+    await ensurePlayer(env, body.playerId, body.playerName);
+    const roomId = uuid().slice(0, 8);
+    return json({ roomId });
+  }
+
+  return json({ error: 'not found' }, 404);
+}
+
+// ---- Worker entry ----------------------------------------------------------
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    // WebSocket / state for a PvP room is handled by a Durable Object.
+    if (url.pathname.startsWith('/ws/')) {
+      const roomId = url.pathname.split('/')[2];
+      const id = env.GAME_ROOM.idFromName(roomId);
+      const stub = env.GAME_ROOM.get(id);
+      return stub.fetch(request);
+    }
+
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        return await handleApi(request, env, url);
+      } catch (err) {
+        return json({ error: String(err && err.message || err) }, 500);
+      }
+    }
+
+    // Everything else: static client assets.
+    return env.ASSETS.fetch(request);
+  }
+};
+
+export { GameRoom } from './game-room.js';
