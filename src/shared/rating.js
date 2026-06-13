@@ -2,6 +2,9 @@
 // New players (high RD) move quickly; established players move slowly.
 // This gives the responsiveness of Glicko without its full complexity.
 
+// Starting Elo rating for a brand-new player.
+export const DEFAULT_RATING = 800;
+
 export function expectedScore(ratingA, ratingB) {
   return 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
 }
