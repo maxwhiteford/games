@@ -4,7 +4,7 @@
 CREATE TABLE IF NOT EXISTS players (
   id            TEXT PRIMARY KEY,              -- device token (uuid)
   display_name  TEXT NOT NULL DEFAULT 'Anonymous Knight',
-  rating        REAL NOT NULL DEFAULT 1000,    -- Elo rating
+  rating        REAL NOT NULL DEFAULT 800,     -- Elo rating
   rd            REAL NOT NULL DEFAULT 350,      -- rating deviation (Glicko-style confidence)
   games_played  INTEGER NOT NULL DEFAULT 0,
   wins          INTEGER NOT NULL DEFAULT 0,

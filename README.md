@@ -92,7 +92,7 @@ In the Cloudflare dashboard → **Workers & Pages** → connect your GitHub repo
 
 ## How ratings work
 
-- Everyone starts at **1000 Elo** with a high rating deviation (RD).
+- Everyone starts at **800 Elo** with a high rating deviation (RD).
 - Each game adjusts your rating toward/away from your opponent's, scaled by a K-factor:
   - First 10 games: K=40 (provisional, moves fast)
   - High uncertainty: K=32

@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { ratingToAiDepth, ratingToBlunderChance } from '../shared/rating.js';
+import { ratingToAiDepth, ratingToBlunderChance, DEFAULT_RATING } from '../shared/rating.js';
 import { randomName } from '../shared/names.js';
 
 // ---------------------------------------------------------------------------
@@ -448,7 +448,7 @@ function renderAiSetup() {
     <button class="back-link" data-nav="home">← Back</button>
     <div class="card modal fade-in" style="margin:0 auto;max-width:440px">
       <h2>Play the Computer</h2>
-      <p>The computer plays at your level (${player ? Math.round(player.rating) : 1000} Elo). Choose your side.</p>
+      <p>The computer plays at your level (${player ? Math.round(player.rating) : DEFAULT_RATING} Elo). Choose your side.</p>
       <div class="choose-color">
         <div class="diff" data-color="w">♔ Play as White</div>
         <div class="diff" data-color="b">♚ Play as Black</div>
@@ -466,7 +466,7 @@ class AiGame {
     if (resume && resume.pgn) { try { this.chess.loadPgn(resume.pgn); } catch {} }
     this.humanColor = humanColor;
     this.aiColor = humanColor === 'w' ? 'b' : 'w';
-    this.rating = player ? player.rating : 1000;
+    this.rating = player ? player.rating : DEFAULT_RATING;
     // Keep the difficulty a resumed game was started at, if known. Coerce to a
     // sane number — never trust the stored value, since it ends up in the board
     // markup for the Computer seat.
