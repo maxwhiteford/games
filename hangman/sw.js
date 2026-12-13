@@ -2,12 +2,11 @@
 // then served from the cache first so it works with no connection at all.
 // Bump VERSION whenever any file below changes.
 
-const VERSION = '2026-12-13-02';
+const VERSION = '2026-12-13-03';
 const CACHE = `hangman-${VERSION}`;
 
 const FILES = [
-  './',
-  './index.html',
+  './', // the page itself; not './index.html', which hosts like Cloudflare Pages redirect to './'
   './manifest.webmanifest',
   './css/app.css',
   './js/app.js',
@@ -63,6 +62,13 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// Browsers refuse a redirected response when opening a page, so give back a
+// clean copy if the saved one came through a redirect.
+function unredirected(res) {
+  if (!res.redirected) return res;
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -73,7 +79,8 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(CACHE);
     if (req.mode === 'navigate') {
       // Any page under /hangman/ is the one-page app.
-      return (await cache.match('./index.html')) || fetch(req);
+      const page = await cache.match('./');
+      return page ? unredirected(page) : fetch(req);
     }
     const hit = await cache.match(req, { ignoreSearch: true });
     if (hit) return hit;

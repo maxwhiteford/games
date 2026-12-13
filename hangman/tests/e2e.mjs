@@ -22,6 +22,12 @@ const TYPES = {
 const server = createServer(async (req, res) => {
   try {
     let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    // Like Cloudflare Pages: /dir/index.html redirects to /dir/.
+    if (path.endsWith('/index.html')) {
+      res.writeHead(308, { location: path.slice(0, -'index.html'.length) });
+      res.end();
+      return;
+    }
     if (path.endsWith('/')) path += 'index.html';
     const file = join(ROOT, path);
     if (!file.startsWith(ROOT)) throw new Error('outside');
@@ -295,6 +301,9 @@ await scenario('Works offline after the first visit', async (page, context) => {
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'page is controlled');
   const cached = await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('hangman-')));
   assert.equal(cached.length, 1);
+  // Opening the page again, now served by the offline copy, must work online too.
+  await page.reload();
+  assert.match(await text(page), /Play on my own/);
   await context.setOffline(true);
   await page.reload();
   await page.getByRole('button', { name: 'Play on my own' }).click();
