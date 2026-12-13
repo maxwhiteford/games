@@ -1,0 +1,19 @@
+{
+  "name": "Hangman",
+  "short_name": "Hangman",
+  "description": "Guess the word, on your own or pass-and-play with friends.",
+  "id": "/hangman/",
+  "start_url": "/hangman/",
+  "scope": "/hangman/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#CDEBFF",
+  "theme_color": "#CDEBFF",
+  "lang": "en-GB",
+  "categories": ["games", "kids", "education"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

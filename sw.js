@@ -1,4 +1,4 @@
-const CACHE_VERSION = "2026-12-13-01"; // bump this every deploy (or inject at build-time)
+const CACHE_VERSION = "2026-12-13-02"; // bump this every deploy (or inject at build-time)
 const PRECACHE = `games-precache-${CACHE_VERSION}`;
 const RUNTIME  = `games-runtime-${CACHE_VERSION}`;
 
@@ -43,7 +43,9 @@ self.addEventListener("activate", (event) => {
     const keys = await caches.keys();
     await Promise.all(
       keys
-        .filter(k => ![PRECACHE, RUNTIME].includes(k))
+        // Only remove this hub's own old caches. Other apps on the site (like
+        // /hangman/) keep their own caches, which must not be deleted here.
+        .filter(k => k.startsWith("games-") && ![PRECACHE, RUNTIME].includes(k))
         .map(k => caches.delete(k))
     );
     await self.clients.claim();
