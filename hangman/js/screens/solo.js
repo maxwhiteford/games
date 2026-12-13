@@ -90,7 +90,7 @@ export function startSoloWord(app, { player, topic, level, clue }) {
   const label = TOPICS.find((t) => t.id === pick.topic);
   store.saveCurrent({
     id: newId(), mode: 'solo', player, topic, level, clue, wordTopic: pick.topic,
-    turn: E.newTurn(pick.word, clue ? label.clue : null),
+    turn: E.newTurn(pick.word, clue ? label.clue : null, app.maxWrong),
   });
   app.go('game');
 }

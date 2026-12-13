@@ -45,8 +45,9 @@ export function pass(app) {
     const w = M.wordFor(game, step);
     pillText = `${roundLabel(game)} · Guess ${prog.index} of ${prog.total}`;
     job = [icon('search', 26), `Time to guess ${possessive(players[step.setter].name)} word!`];
+    const tries = game.turn ? E.maxWrong(game.turn) : app.maxWrong;
     extra = [
-      h('span', icon('star', 22), `6 ${app.words.lives(6)}`),
+      h('span', icon('star', 22), `${tries} ${app.words.lives(tries)}`),
       w?.clue && h('span', `Clue: ${w.clue}`),
     ];
   }
@@ -54,7 +55,7 @@ export function pass(app) {
   const go = () => {
     if (writing) return app.go('secret');
     let g = store.current();
-    if (!g.turn) g = M.startTurn(g, step);
+    if (!g.turn) g = M.startTurn(g, step, app.maxWrong);
     store.saveCurrent(g);
     app.go('game');
   };

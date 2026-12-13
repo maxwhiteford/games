@@ -79,7 +79,17 @@ export function settings(app) {
     h('div.pic-grid', { role: 'group', 'aria-label': 'Game picture' },
       pic('balloons', 'Balloons', 'Buddy loses a balloon for each wrong letter', figure('balloons', 4)),
       pic('classic', 'Classic', 'The real gallows, drawn in a friendly style', figure('classic', 3))),
-    h('p.note', 'Same rules and 6 tries either way. Only the picture and a few words change.'),
+    st.picture === 'classic'
+      ? toggle({
+        label: 'Build the gallows too',
+        sub: '10 tries: the gallows go up first, then the hangman. Stars still count his 6 body parts, so 6 is the most.',
+        on: st.buildGallows,
+        onchange: (v) => { app.saveSettings({ buildGallows: v }); app.rerender(); },
+      })
+      : null,
+    h('p.note', st.picture === 'classic' && st.buildGallows
+      ? 'Balloons always has 6 tries. Stars go up to 6 with either picture.'
+      : 'Same rules and 6 tries either way. Only the picture and a few words change.'),
     h('h2.section-title', 'Playing'),
     toggle({ label: 'Sounds', sub: 'Pops, cheers and clicks', on: st.sounds, onchange: (v) => app.saveSettings({ sounds: v }) }),
     toggle({ label: 'Clues on to start with', sub: 'Players can still turn them off', on: st.clues, onchange: (v) => app.saveSettings({ clues: v }) }),

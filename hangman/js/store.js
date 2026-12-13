@@ -13,7 +13,7 @@ export const PLAYER_COLORS = [
   { bg: '#FF8FD0', ink: '#1D2B53' },
 ];
 
-export const DEFAULT_SETTINGS = { picture: 'balloons', sounds: true, clues: true };
+export const DEFAULT_SETTINGS = { picture: 'balloons', sounds: true, clues: true, buildGallows: false };
 
 /** Wraps a Storage (or a plain in-memory stand-in when storage is blocked). */
 export function createStore(storage = safeStorage(), now = () => Date.now()) {

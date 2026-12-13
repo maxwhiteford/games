@@ -56,7 +56,7 @@ export function result(app) {
     h('div', { class: `tiles${turn.word.length > 8 ? ' long' : ''}`, role: 'img', 'aria-label': `The word was ${turn.word}` },
       [...turn.word].map((l, i) => h('span.tile', { class: won || turn.guessed.includes(l) ? '' : 'missed', style: { animationDelay: `${i * 0.05}s` } }, l))),
     !won && h('div.legend', h('span', h('i'), 'You found'), h('span', h('i.missed'), 'Still hiding')),
-    h('div.fig-small', { html: figure(app.settings.picture, lives, { cheer: won }) }),
+    h('div.fig-small', { html: figure(app.settings.picture, lives, { cheer: won, max: E.maxWrong(turn) }) }),
     won
       ? h('div.card.big.stars-card', h('b', `+${plural(got, 'star', 'stars')}`), stars(got, 6, 34), h('span', w.starsLine))
       : h('div.card.big.comfort-card', icon('starEmpty', 44),

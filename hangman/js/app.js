@@ -27,9 +27,15 @@ export const app = {
     applyTitle();
   },
 
+  /** Tries a new word starts with: 10 when Classic builds the gallows too, else 6. */
+  get maxWrong() {
+    return settings.picture === 'classic' && settings.buildGallows ? E.BUILD_WRONG : E.MAX_WRONG;
+  },
+
   /** Words that change with the picture setting. */
   get words() {
     const classic = settings.picture === 'classic';
+    const build = classic && settings.buildGallows;
     return {
       title: classic ? 'Hangman' : 'Hang On!',
       lives: (n) => (classic ? (n === 1 ? 'try' : 'tries') : (n === 1 ? 'balloon' : 'balloons')),
@@ -37,11 +43,17 @@ export const app = {
       ouch: classic ? 'Uh-oh!' : 'Pop!',
       lost: classic ? 'The hangman got finished.' : 'All the balloons popped.',
       lostShort: classic ? 'Oh no — the hangman is finished!' : 'Oh no — all the balloons popped!',
-      starsLine: classic ? 'You saved him! One star for every try left' : 'One star for every balloon Buddy kept',
-      wrongRule: classic ? 'Another piece of the hangman gets drawn.' : 'Buddy loses a balloon.',
-      goal: classic
-        ? 'Guess the whole word before the hangman is finished — you get 6 tries. Every try left is a star for you!'
-        : 'Guess the whole word before all 6 balloons pop. Every balloon left is a star for you!',
+      starsLine: build
+        ? 'You saved him! One star for every body part not drawn'
+        : classic ? 'You saved him! One star for every try left' : 'One star for every balloon Buddy kept',
+      wrongRule: build
+        ? 'The next piece of the gallows or the hangman gets drawn.'
+        : classic ? 'Another piece of the hangman gets drawn.' : 'Buddy loses a balloon.',
+      goal: build
+        ? 'Guess the whole word before the hangman is finished. You get 10 tries: the gallows go up first, then him. Every body part not drawn is a star for you!'
+        : classic
+          ? 'Guess the whole word before the hangman is finished — you get 6 tries. Every try left is a star for you!'
+          : 'Guess the whole word before all 6 balloons pop. Every balloon left is a star for you!',
     };
   },
 

@@ -86,9 +86,9 @@ export function wordFor(game, step) {
   return game.words[key] || null;
 }
 
-export function startTurn(game, step) {
+export function startTurn(game, step, maxWrong) {
   const w = wordFor(game, step);
-  return { ...game, turn: newTurn(w.word, w.clue) };
+  return { ...game, turn: newTurn(w.word, w.clue, maxWrong) };
 }
 
 /** Add a finished turn's stars to the guesser and remember it for the scoreboard. */

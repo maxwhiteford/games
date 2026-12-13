@@ -1,6 +1,10 @@
 // Core word-guessing rules. Pure functions only: no DOM, no storage.
 
 export const MAX_WRONG = 6;
+/** With "build the gallows too", the 4 gallows pieces come first: 10 tries in all. */
+export const BUILD_WRONG = 10;
+/** Stars never go above 6, however many tries a word allows. */
+export const MAX_STARS = 6;
 export const MIN_LEN = 3;
 export const MAX_LEN = 12;
 export const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -15,8 +19,13 @@ export function validateWord(raw) {
   return { ok: true, word, reason: null };
 }
 
-export function newTurn(word, clue = null) {
-  return { word: word.toUpperCase(), clue, guessed: [] };
+export function newTurn(word, clue = null, maxWrong = MAX_WRONG) {
+  return { word: word.toUpperCase(), clue, guessed: [], maxWrong };
+}
+
+/** How many wrong guesses this word allowed when it started (older saves had no field: 6). */
+export function maxWrong(turn) {
+  return turn.maxWrong || MAX_WRONG;
 }
 
 export function isLetter(l) {
@@ -32,7 +41,7 @@ export function wrongCount(turn) {
 }
 
 export function livesLeft(turn) {
-  return Math.max(0, MAX_WRONG - wrongCount(turn));
+  return Math.max(0, maxWrong(turn) - wrongCount(turn));
 }
 
 export function isSolved(turn) {
@@ -47,9 +56,13 @@ export function isDone(turn) {
   return isSolved(turn) || isLost(turn);
 }
 
-/** Stars earned: one per life left when solved, otherwise none. */
+/**
+ * Stars earned: one per try left when solved, up to 6, otherwise none.
+ * When the gallows are built too, the 4 gallows tries cost no stars:
+ * the stars are the 6 body parts still undrawn.
+ */
 export function stars(turn) {
-  return isSolved(turn) ? livesLeft(turn) : 0;
+  return isSolved(turn) ? Math.min(MAX_STARS, livesLeft(turn)) : 0;
 }
 
 export function countOf(turn, letter) {

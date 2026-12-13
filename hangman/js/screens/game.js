@@ -149,7 +149,7 @@ export function game(app, params = {}) {
           turn.clue && h('span.pill.sun', `Clue: ${turn.clue}`),
           h('span.pill', wordInfo)),
         h('div.fig-wrap',
-          h('div.fig', { html: figure(picture, lives, { fresh: params.wrong && params.last, cheer: solved }) }),
+          h('div.fig', { html: figure(picture, lives, { fresh: params.wrong && params.last, cheer: solved, max: E.maxWrong(turn) }) }),
           h('div.lives', { 'aria-hidden': 'true' }, h('b', lives), h('span', w.lives(lives))))),
       h('div.game-board', slots, status, board)),
   );

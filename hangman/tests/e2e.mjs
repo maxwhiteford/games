@@ -223,10 +223,49 @@ await scenario('Grown-ups gate and classic picture', async (page) => {
   await page.getByRole('button', { name: 'Play on my own' }).click();
   await page.fill('[data-key="solo-name"]', 'Mia');
   await page.getByRole('button', { name: /Let’s go/ }).click();
-  await play(page, { solve: false, letters: 'QZXJ' });
-  const turn = (await current(page)).turn;
-  if (!turn.word.includes('Q')) assert.match(await text(page), /Uh-oh!|tries? left|try left/);
-  assert.match(await text(page), /tries|try/);
+  const word = (await current(page)).turn.word;
+  const wrong = 'QZXJKVWY'.split('').filter((l) => !word.includes(l)).slice(0, 2).join('');
+  await play(page, { solve: false, letters: wrong });
+  assert.match(await page.locator('.status').innerText(), new RegExp(`Uh-oh! No ${wrong[1]} in this word`));
+  assert.equal(await page.locator('.lives span').innerText(), 'tries');
+  assert.equal(await page.locator('.lives b').innerText(), '4');
+});
+
+await scenario('Classic with the gallows built too: 10 tries, 6 stars at most', async (page) => {
+  await page.getByRole('button', { name: 'Settings for grown-ups' }).click();
+  const hold = page.getByRole('button', { name: /Hold to unlock/ });
+  const box = await hold.boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.waitForTimeout(3300);
+  await page.mouse.up();
+  assert.equal(await page.getByRole('button', { name: /Build the gallows too/ }).count(), 0, 'only offered for Classic');
+  await page.getByRole('button', { name: /Classic/ }).click();
+  await page.getByRole('button', { name: /Build the gallows too/ }).click();
+  assert.equal((await stored(page, 'settings')).buildGallows, true);
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  await page.getByRole('button', { name: 'Play on my own' }).click();
+  await page.fill('[data-key="solo-name"]', 'Zoe');
+  await page.getByRole('button', { name: /Let’s go/ }).click();
+  const wrongFor = (word, n) => 'ZQXJKVWYBFGHMPUDCLNORSTEAI'.split('').filter((l) => !word.includes(l)).slice(0, n).join('');
+  let word = (await current(page)).turn.word;
+  assert.equal(await page.locator('.lives b').innerText(), '10');
+  await play(page, { solve: false, letters: wrongFor(word, 4) });
+  assert.equal(await page.locator('.lives b').innerText(), '6');
+  assert.match(await page.locator('.fig svg').getAttribute('aria-label'), /0 of 6 parts drawn/);
+  await play(page);
+  await page.getByRole('button', { name: 'See how you did' }).click();
+  assert.match(await text(page), /\+6\s*stars/);
+
+  await page.getByRole('button', { name: 'Next word' }).click();
+  word = (await current(page)).turn.word;
+  await play(page, { solve: false, letters: wrongFor(word, 5) });
+  assert.match(await page.locator('.fig svg').getAttribute('aria-label'), /1 of 6 parts drawn/);
+  await play(page);
+  await page.getByRole('button', { name: 'See how you did' }).click();
+  assert.match(await text(page), /\+5\s*stars/);
+  assert.deepEqual((await stored(page, 'log')).map((e) => e.stars), [6, 5]);
 });
 
 await scenario('Tablet landscape layouts', async (page) => {

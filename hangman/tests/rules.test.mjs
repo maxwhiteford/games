@@ -165,3 +165,37 @@ test('store: players are matched by name, scores reset, names forgotten', () => 
   assert.equal(st.players().length, 0);
   assert.equal(st.settings().picture, 'classic');
 });
+
+test('building the gallows too: 10 tries, stars still at most 6', () => {
+  const start = E.newTurn('CAT', null, E.BUILD_WRONG);
+  assert.equal(E.livesLeft(start), 10);
+  // 4 wrong guesses only build the gallows: still a perfect 6 stars.
+  assert.equal(E.stars(play(start, 'BDEF' + 'CAT')), 6);
+  // The 5th wrong guess draws his head: 5 stars.
+  assert.equal(E.stars(play(start, 'BDEFG' + 'CAT')), 5);
+  // A clean solve is still capped at 6.
+  assert.equal(E.stars(play(start, 'CAT')), 6);
+  // 10 wrong guesses lose the word.
+  const lost = play(start, 'BDEFGHIJKL');
+  assert.ok(E.isLost(lost));
+  assert.equal(E.stars(lost), 0);
+  // Words saved before this setting existed still get 6 tries.
+  assert.equal(E.livesLeft({ word: 'CAT', clue: null, guessed: [] }), 6);
+});
+
+test('a multiplayer turn starts with the tries it was given', () => {
+  let g = M.createGame({ id: 'g', mode: 'boss', players: ['a', 'b'], now: 0 });
+  g = M.advance(M.recordWord(g, 0, null, 'MOON', null));
+  g = M.startTurn(g, M.currentStep(g), E.BUILD_WRONG);
+  assert.equal(E.livesLeft(g.turn), 10);
+});
+
+test('the classic picture builds the gallows first, then the body', async () => {
+  const { hangman, figure, GALLOWS_PIECES } = await import('../js/art.js');
+  assert.equal(GALLOWS_PIECES, 4);
+  assert.match(hangman(0, { build: true }), /0 of 4 pieces up/);
+  assert.match(hangman(4, { build: true }), /0 of 6 parts drawn/);
+  assert.match(hangman(10, { build: true }), /6 of 6 parts drawn/);
+  assert.match(figure('classic', 7, { max: 10 }), /3 of 4 pieces up/);
+  assert.match(figure('classic', 4, { max: 6 }), /2 of 6 parts drawn/);
+});
