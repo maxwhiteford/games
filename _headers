@@ -1,0 +1,17 @@
+/sw.js
+  Cache-Control: no-store
+
+/manifest.webmanifest
+  Cache-Control: no-store
+
+/index.html
+  Cache-Control: no-store
+
+/hangman/sw.js
+  Cache-Control: no-store
+
+/hangman/manifest.webmanifest
+  Cache-Control: no-store
+
+/hangman/index.html
+  Cache-Control: no-store
