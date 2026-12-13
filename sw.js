@@ -1,4 +1,4 @@
-const CACHE_VERSION = "2026-01-04-01"; // bump this every deploy (or inject at build-time)
+const CACHE_VERSION = "2026-12-13-01"; // bump this every deploy (or inject at build-time)
 const PRECACHE = `games-precache-${CACHE_VERSION}`;
 const RUNTIME  = `games-runtime-${CACHE_VERSION}`;
 
