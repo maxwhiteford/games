@@ -14,12 +14,15 @@ export const TOOLS = [
   { id: 'eraser', name: 'Eraser', alpha: 1 },
 ];
 
-/** dot: the size of the dot on its button (CSS px). px: the brush width on the canvas. */
+/**
+ * px: the brush width on the canvas. line: the sample line on its button and dot:
+ * the dot on the tool button's badge (both CSS px).
+ */
 export const SIZES = [
-  { name: 'Thin', dot: 6, px: 8 },
-  { name: 'Medium', dot: 10, px: 16 },
-  { name: 'Thick', dot: 16, px: 30 },
-  { name: 'Extra thick', dot: 24, px: 56 },
+  { name: 'Thin', px: 8, line: 3, dot: 5 },
+  { name: 'Medium', px: 16, line: 6, dot: 8 },
+  { name: 'Thick', px: 30, line: 10, dot: 11 },
+  { name: 'Extra thick', px: 56, line: 16, dot: 14 },
 ];
 
 export const PAPER = '#FFFFFF';
@@ -30,10 +33,6 @@ export const ALL_COLOURS = [
   ['Dark red', '#9B1D20'], ['Brown', '#8A5A35'], ['Dark green', '#1F7A4D'], ['Navy', '#1D2B53'], ['Plum', '#5B2A86'], ['Black', '#111111'],
   ['Skin 1', '#FFDBC2'], ['Skin 2', '#E8B48F'], ['Skin 3', '#B9805A'], ['Skin 4', '#7A4B2E'], ['Grey', '#9AA3B5'], ['White', '#FFFFFF'],
 ].map(([name, hex]) => ({ name, hex }));
-
-/** The colours always on the toolbar. Orange and Pink only show where there is room. */
-export const QUICK_COLOURS = ['#E8442E', '#FF9F43', '#FFD23F', '#3DDC97', '#4EA8FF', '#7B5CF0', '#FF8FD0', '#111111'];
-export const WIDE_ONLY = new Set(['#FF9F43', '#FF8FD0']);
 
 export const DEFAULT_TOOLS = { tool: 'marker', colour: '#4EA8FF', size: 1 };
 

@@ -1,21 +1,27 @@
-// The drawing screen: the canvas, the tools, undo and redo, and saving as you go.
+// The drawing screen: the canvas fills the screen and the buttons float on top.
 //
 // Two canvases sit on top of each other. The stroke being drawn goes on the top
 // ("live") one, shown at the tool's see-through-ness, and is copied onto the main
 // canvas when the finger lifts. That way a marker stroke that crosses itself
 // doesn't get darker where it overlaps.
+//
+// While a finger is drawing, every button is hidden and can't be pressed, so
+// a stroke that passes over one just keeps drawing. They come back a moment after
+// the finger lifts.
 
 import { h, icon, toast } from '../ui.js';
 import {
-  TOOLS, SIZES, QUICK_COLOURS, WIDE_ONLY, PAPER, toolById, colourName,
+  TOOLS, SIZES, ALL_COLOURS, PAPER, toolById, colourName, hexToRgb,
   newStroke, addPoint, painter, createGrains,
 } from '../brushes.js';
-import { History, SHAPES, shapeFor, fitSize, rememberColour } from '../model.js';
+import { History, sizeFor, placeFor, fitSize, rememberColour } from '../model.js';
 import { newId } from '../store.js';
-import { colourSheet } from './sheets.js';
 
 const SAVE_DELAY = 400; // ms after the last stroke
+const SHOW_AGAIN = 500; // ms after the finger lifts before the buttons come back
 const THUMB_LONG_SIDE = 360;
+const USED_SHOWN = 6;
+const ERASER_INK = '#A9B3C9';
 
 const makeCanvas = (w, h2) => {
   const c = document.createElement('canvas');
@@ -23,6 +29,19 @@ const makeCanvas = (w, h2) => {
   c.height = h2;
   return c;
 };
+
+/** Pale colours get an outline so they show up on white. */
+const isPale = (hex) => {
+  const [r, g, b] = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 200;
+};
+
+const sizeSample = (width) => h('span.size-line', {
+  'aria-hidden': 'true',
+  html: '<svg width="56" height="36" viewBox="0 0 56 36" fill="none" stroke-linecap="round">'
+    + `<path class="edge" d="M8 24c10-14 18 6 28-4s10-6 12-8" stroke-width="${width + 3}"/>`
+    + `<path d="M8 24c10-14 18 6 28-4s10-6 12-8" stroke="currentColor" stroke-width="${width}"/></svg>`,
+});
 
 export function draw(app, { id } = {}) {
   const grains = createGrains(makeCanvas);
@@ -40,49 +59,75 @@ export function draw(app, { id } = {}) {
   const paper = h('div.paper', { role: 'img', 'aria-label': 'Your drawing. Draw on it with your finger.' }, main, live);
   const stage = h('div.stage', paper);
 
-  // ----- Top bar -----
+  // ----- Buttons along the top -----
   const status = h('span.status', { role: 'status' });
   const undoBtn = h('button.round-btn', { type: 'button', 'aria-label': 'Undo', disabled: true, onclick: () => undo() }, icon('undo', 22));
   const redoBtn = h('button.round-btn', { type: 'button', 'aria-label': 'Redo', disabled: true, onclick: () => redo() }, icon('redo', 22));
-  const backBtn = h('button.back-btn', { type: 'button', onclick: () => app.go('home') },
+  const backBtn = h('button.back-btn', { type: 'button', 'aria-label': 'Back to my drawings', onclick: () => app.go('home') },
     icon('back', 22), h('span.back-label', 'My drawings'));
-  backBtn.setAttribute('aria-label', 'Back to my drawings');
 
-  // ----- Tools -----
-  const toolBtns = TOOLS.map((t) => h('button.tool', {
+  // ----- The tool and colour buttons in the bottom corners -----
+  const toolIcon = h('span.tool-icon');
+  const badgeDot = h('span.badge-dot');
+  const toolBtn = h('button.dock-btn.tool-btn', {
+    type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'tool-picker',
+    onclick: () => toggle('tool'),
+  }, toolIcon, h('span.badge', { 'aria-hidden': 'true' }, badgeDot));
+  const colourDot = h('span.colour-dot', { 'aria-hidden': 'true' });
+  const colourBtn = h('button.dock-btn.colour-btn', {
+    type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'colour-picker',
+    onclick: () => toggle('colour'),
+  }, colourDot);
+
+  // ----- The pickers that pop up above them -----
+  const tiles = TOOLS.map((t) => h('button.tile', {
     type: 'button', 'data-tool': t.id, onclick: () => choose({ tool: t.id }),
-  }, icon(t.id, 30), h('span', t.name)));
-
-  const swatchBtns = QUICK_COLOURS.map((hex) => h('button.swatch', {
-    type: 'button', 'data-colour': hex, 'aria-label': colourName(hex),
-    class: WIDE_ONLY.has(hex) ? 'wide-only' : '',
-    style: { '--c': hex },
-    onclick: () => choose({ colour: hex, tool: drawingTool() }),
-  }));
-  const moreDot = h('span.more-dot');
-  const moreBtn = h('button.swatch.more', {
-    type: 'button', 'aria-label': 'More colours',
-    onclick: () => colourSheet({
-      current: app.tools.colour,
-      used: meta?.colours || [],
-      onPick: (hex) => choose({ colour: hex, tool: drawingTool() }),
-    }),
-  }, moreDot);
-
+  }, icon(t.id, 38), h('span', t.name)));
   const sizeBtns = SIZES.map((s, i) => h('button.size', {
     type: 'button', 'aria-label': s.name, onclick: () => choose({ size: i }),
-  }, h('span.size-dot', { style: { width: `${s.dot}px`, height: `${s.dot}px` } })));
+  }, sizeSample(s.line)));
+
+  const swatch = (hex) => h('button.swatch', {
+    type: 'button', 'aria-label': colourName(hex), 'data-colour': hex, style: { '--c': hex },
+    onclick: () => pickColour(hex),
+  });
+  const allSwatches = ALL_COLOURS.map((c) => swatch(c.hex));
+  const usedTitle = h('h3.picker-sub', 'Used in this drawing');
+  const usedRow = h('div.swatch-row', { role: 'group', 'aria-label': 'Used in this drawing' });
+
+  const picker = (pid, title, ...body) => h('div.picker', {
+    id: pid, role: 'dialog', 'aria-labelledby': `${pid}-title`, hidden: true,
+  },
+  h('div.picker-body',
+    h('div.picker-head',
+      h('h2.picker-title', { id: `${pid}-title` }, title),
+      h('button.round-btn.small.flat', { type: 'button', 'aria-label': `Close ${title.toLowerCase()}`, onclick: () => closePicker() }, icon('close', 16))),
+    ...body),
+  h('span.tail', { 'aria-hidden': 'true' }));
+
+  const toolPicker = picker('tool-picker', 'Tools',
+    h('div.tiles', { role: 'group', 'aria-label': 'Drawing tools' }, tiles),
+    h('h3.picker-sub', { id: 'size-title' }, 'Size'),
+    h('div.sizes', { role: 'group', 'aria-labelledby': 'size-title' }, sizeBtns));
+  const colourPicker = picker('colour-picker', 'Colours',
+    h('div.colour-grid', { role: 'group', 'aria-label': 'All colours' }, allSwatches),
+    usedTitle, usedRow);
+
+  // Tapping anywhere else closes a picker, without drawing.
+  const scrim = h('div.scrim', {
+    hidden: true,
+    onpointerdown: (e) => { e.preventDefault(); closePicker(); },
+  });
+
+  const controls = h('div.controls',
+    h('div.draw-top', backBtn, h('div.status-wrap', status), undoBtn, redoBtn),
+    toolBtn, colourBtn);
 
   const el = h('div.screen.draw',
     h('h1.visually-hidden', { tabindex: '-1' }, 'Drawing'),
-    h('div.draw-top', backBtn, h('div.status-wrap', status), undoBtn, redoBtn),
-    h('div.draw-body',
-      stage,
-      h('div.panel',
-        h('div.tools', { role: 'group', 'aria-label': 'Drawing tools' }, toolBtns),
-        h('div.palette',
-          h('div.swatches', { role: 'group', 'aria-label': 'Colours' }, swatchBtns, moreBtn),
-          h('div.sizes', { role: 'group', 'aria-label': 'Brush size' }, h('span.sizes-label', 'Size'), sizeBtns)))));
+    stage, scrim, controls, toolPicker, colourPicker);
+
+  // ----- Choosing tools, sizes and colours -----
 
   // Picking a colour while the eraser is on goes back to the last tool that draws.
   const drawingTool = () => (app.tools.tool === 'eraser' ? app.tools.lastTool || 'marker' : app.tools.tool);
@@ -93,27 +138,89 @@ export function draw(app, { id } = {}) {
     showTools();
   }
 
+  function pickColour(hex) {
+    choose({ colour: hex, tool: drawingTool() });
+    closePicker();
+  }
+
   function showTools() {
     const { tool, colour, size } = app.tools;
-    const ink = tool === 'eraser' ? '#A9B3C9' : colour;
-    toolBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
-    let quick = false;
-    swatchBtns.forEach((b) => {
-      const on = tool !== 'eraser' && b.dataset.colour === colour;
-      if (b.dataset.colour === colour) quick = true;
-      b.setAttribute('aria-pressed', String(on));
-    });
-    // A colour from the "more" sheet shows on the more button itself.
-    const fromMore = !quick && tool !== 'eraser';
-    moreBtn.classList.toggle('picked', fromMore);
-    moreBtn.setAttribute('aria-pressed', String(fromMore));
-    moreBtn.setAttribute('aria-label', fromMore ? `More colours, ${colourName(colour)} chosen` : 'More colours');
-    moreDot.style.background = fromMore ? colour : '';
+    const ink = tool === 'eraser' ? ERASER_INK : colour;
+    const s = SIZES[size] || SIZES[1];
+    const pale = tool !== 'eraser' && isPale(colour);
+
+    toolIcon.replaceChildren(icon(tool, 36));
+    badgeDot.style.width = `${s.dot}px`;
+    badgeDot.style.height = `${s.dot}px`;
+    badgeDot.style.background = ink;
+    toolBtn.setAttribute('aria-label', `Tool: ${toolById(tool).name}, ${s.name.toLowerCase()}. Change tool or size`);
+    colourDot.style.background = colour;
+    colourBtn.setAttribute('aria-label', `Colour: ${colourName(colour)}. Change colour`);
+    el.classList.toggle('pale', pale);
+
+    tiles.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
     sizeBtns.forEach((b, i) => {
       b.setAttribute('aria-pressed', String(i === size));
-      b.firstChild.style.background = ink;
+      b.style.color = ink;
     });
+    for (const b of [...allSwatches, ...usedRow.children]) b.setAttribute('aria-pressed', String(b.dataset.colour === colour));
   }
+
+  // ----- Opening and closing the pickers -----
+  let openName = null;
+  const pickers = { tool: [toolPicker, toolBtn], colour: [colourPicker, colourBtn] };
+
+  function toggle(name) {
+    if (openName === name) closePicker();
+    else openPicker(name);
+  }
+
+  function openPicker(name) {
+    if (openName) closePicker({ focus: false });
+    const [box, btn] = pickers[name];
+    if (name === 'colour') {
+      const used = (meta?.colours || []).slice(0, USED_SHOWN);
+      usedRow.replaceChildren(...used.map(swatch));
+      usedTitle.hidden = usedRow.hidden = used.length === 0;
+    }
+    openName = name;
+    showTools();
+    box.hidden = false;
+    scrim.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('keydown', onPickerKey, true);
+    (box.querySelector('[aria-pressed="true"]') || box.querySelector('button'))?.focus({ preventScroll: true });
+  }
+
+  function closePicker({ focus = true } = {}) {
+    if (!openName) return;
+    const [box, btn] = pickers[openName];
+    const hadFocus = box.contains(document.activeElement);
+    openName = null;
+    box.hidden = true;
+    scrim.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('keydown', onPickerKey, true);
+    if (focus && hadFocus) btn.focus({ preventScroll: true });
+  }
+
+  function onPickerKey(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePicker();
+  }
+
+  // ----- Hiding the buttons while a finger draws -----
+  let showTimer = 0;
+  const hideControls = () => {
+    clearTimeout(showTimer);
+    el.classList.add('is-drawing');
+  };
+  const showControlsSoon = () => {
+    clearTimeout(showTimer);
+    showTimer = setTimeout(() => el.classList.remove('is-drawing'), SHOW_AGAIN);
+  };
 
   // ----- Saving -----
   let saveTimer = 0;
@@ -235,7 +342,9 @@ export function draw(app, { id } = {}) {
   live.addEventListener('pointerdown', (e) => {
     if (!ready || current || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault();
+    if (openName) { closePicker(); return; }
     live.setPointerCapture?.(e.pointerId);
+    hideControls();
     const stroke = newStroke(app.tools);
     const rect = live.getBoundingClientRect();
     current = { id: e.pointerId, stroke, painter: painter(stroke, grains), rect };
@@ -270,6 +379,7 @@ export function draw(app, { id } = {}) {
     composite(mainCtx, live, stroke.tool);
     liveCtx.clearRect(0, 0, live.width, live.height);
     live.style.opacity = '';
+    showControlsSoon();
     for (const old of history.push(stroke)) paintStroke(base.getContext('2d'), old);
     if (stroke.tool !== 'eraser') meta.colours = rememberColour(meta.colours, stroke.colour);
     showHistory();
@@ -292,12 +402,22 @@ export function draw(app, { id } = {}) {
   document.addEventListener('visibilitychange', onHide);
   window.addEventListener('pagehide', save);
 
-  // ----- Fit the paper to the space -----
+  // ----- Fit the paper to the screen -----
+  // A drawing the shape of the screen fills it. One of another shape (started
+  // on another device, or the other way up) is shown whole, with a frame round it.
   const fit = () => {
     if (!meta) return;
     const r = stage.getBoundingClientRect();
-    const border = 6; // the paper's 3px outline on each side
-    const { width, height } = fitSize(r.width - border, r.height - border, meta.width / meta.height);
+    const place = placeFor(r.width, r.height, meta.width, meta.height);
+    el.dataset.place = place.mode;
+    let { width, height } = place;
+    if (place.mode === 'framed') {
+      const cs = getComputedStyle(stage);
+      const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      const border = 6; // the frame's 3px outline on each side
+      ({ width, height } = fitSize(r.width - padX - border, r.height - padY - border, meta.width / meta.height));
+    }
     paper.style.width = `${width}px`;
     paper.style.height = `${height}px`;
   };
@@ -318,9 +438,8 @@ export function draw(app, { id } = {}) {
         return;
       }
     } else {
-      const shape = shapeFor(window.innerWidth, window.innerHeight);
       const now = Date.now();
-      meta = { id: newId(), createdAt: now, updatedAt: now, shape, ...SHAPES[shape], colours: [] };
+      meta = { id: newId(), createdAt: now, updatedAt: now, ...sizeFor(window.innerWidth, window.innerHeight), colours: [] };
       setStatus(app.store.saved ? 'new' : 'memory');
     }
     for (const c of [main, live]) { c.width = meta.width; c.height = meta.height; }
@@ -347,6 +466,8 @@ export function draw(app, { id } = {}) {
     /** Called before another screen is shown: finish saving first. */
     async leave() {
       if (current) end({ pointerId: current.id });
+      closePicker({ focus: false });
+      clearTimeout(showTimer);
       ro.disconnect();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onHide);

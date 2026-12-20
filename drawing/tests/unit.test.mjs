@@ -2,8 +2,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { History, fitSize, shapeFor, rememberColour, dayLabel, timeLabel, agoText, fileName } from '../js/model.js';
-import { rng, newStroke, addPoint, painter, widthFor, TOOLS, SIZES, QUICK_COLOURS, ALL_COLOURS, PAPER, hexToRgb } from '../js/brushes.js';
+import { History, fitSize, shapeFor, sizeFor, placeFor, rememberColour, dayLabel, timeLabel, agoText, fileName } from '../js/model.js';
+import { rng, newStroke, addPoint, painter, widthFor, TOOLS, SIZES, ALL_COLOURS, PAPER, hexToRgb } from '../js/brushes.js';
 import { loadTools, saveTools } from '../js/store.js';
 
 test('undo and redo', () => {
@@ -40,6 +40,25 @@ test('the paper fits the space and keeps its shape', () => {
   assert.equal(shapeFor(1180, 820), 'landscape');
 });
 
+test('a new drawing is the shape of the screen it is started on', () => {
+  assert.deepEqual(sizeFor(390, 844), { shape: 'portrait', width: 739, height: 1600 });
+  assert.deepEqual(sizeFor(1180, 820), { shape: 'landscape', width: 1600, height: 1112 });
+  assert.deepEqual(sizeFor(800, 800), { shape: 'portrait', width: 1600, height: 1600 });
+  // A very long, thin window doesn't make a strip.
+  assert.deepEqual(sizeFor(1600, 200), { shape: 'landscape', width: 1600, height: 640 });
+});
+
+test('a drawing fills the screen when the shapes match, and is framed when not', () => {
+  // Started on this screen: fills it exactly.
+  assert.deepEqual(placeFor(390, 844, 739, 1600), { mode: 'fill', width: 390, height: 845 });
+  // The browser bar shows or hides: still fills, trimming a sliver.
+  assert.equal(placeFor(390, 800, 739, 1600).mode, 'fill');
+  // Turned on its side, or an old 3:4 drawing on a tall phone: shown whole.
+  assert.equal(placeFor(844, 390, 739, 1600).mode, 'framed');
+  assert.equal(placeFor(390, 844, 1200, 1600).mode, 'framed');
+  assert.equal(placeFor(1180, 820, 1200, 1600).mode, 'framed');
+});
+
 test('colours used are remembered newest first, without repeats', () => {
   let list = [];
   for (const c of ['#1', '#2', '#1', '#3']) list = rememberColour(list, c, 3);
@@ -68,7 +87,8 @@ test('every tool, size and colour is set up', () => {
   assert.deepEqual(TOOLS.map((t) => t.id), ['pencil', 'crayon', 'marker', 'paint', 'spray', 'eraser']);
   for (const t of TOOLS) for (let s = 0; s < SIZES.length; s++) assert.ok(widthFor(t.id, s) > 0);
   assert.equal(ALL_COLOURS.length, 24);
-  for (const hex of QUICK_COLOURS) assert.ok(ALL_COLOURS.some((c) => c.hex === hex), hex);
+  assert.equal(new Set(ALL_COLOURS.map((c) => c.hex)).size, 24, 'no colour twice');
+  assert.deepEqual(SIZES.map((s) => s.dot), [5, 8, 11, 14]);
   assert.deepEqual(hexToRgb('#4EA8FF'), [0x4e, 0xa8, 0xff]);
 });
 

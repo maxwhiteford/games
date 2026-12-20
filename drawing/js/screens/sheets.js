@@ -1,41 +1,8 @@
-// The slide-up panels: more colours, and the options for a saved drawing.
+// The slide-up panel with the options for a saved drawing.
 
 import { h, icon, sheet, toast } from '../ui.js';
-import { ALL_COLOURS, colourName } from '../brushes.js';
 import { dayLabel, timeLabel, agoText, fileName } from '../model.js';
 import { copyDrawing } from '../store.js';
-
-/** Every colour, plus the ones already used in this drawing. Picking one uses it straight away. */
-export function colourSheet({ current, used, onPick }) {
-  sheet((close) => {
-    const chip = h('span.chip-colour', { 'aria-hidden': 'true', style: { background: current } });
-    const swatches = [];
-    const pick = (hex) => {
-      chip.style.background = hex;
-      swatches.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.colour === hex)));
-      onPick(hex);
-    };
-    const swatch = (hex) => {
-      const b = h('button.swatch.big', {
-        type: 'button', 'aria-label': colourName(hex), 'aria-pressed': String(hex === current),
-        'data-colour': hex, style: { '--c': hex }, onclick: () => pick(hex),
-      });
-      swatches.push(b);
-      return b;
-    };
-    return [
-      h('div.sheet-head', chip,
-        h('h2.sheet-title', { id: 'sheet-title' }, 'Pick a colour'),
-        h('button.round-btn.flat', { type: 'button', 'aria-label': 'Close', onclick: close }, icon('close', 20))),
-      h('div.colour-grid', { role: 'group', 'aria-label': 'All colours' }, ALL_COLOURS.map((c) => swatch(c.hex))),
-      used.length > 0 && [
-        h('h3.sheet-sub', 'Used in this drawing'),
-        h('div.colour-row', { role: 'group', 'aria-label': 'Used in this drawing' }, used.slice(0, 6).map(swatch)),
-      ],
-      h('button.btn.primary', { type: 'button', onclick: close }, 'Draw with this colour'),
-    ];
-  }, { labelledBy: 'sheet-title' });
-}
 
 /** Keep drawing, make a copy, save as a picture or delete. `thumbUrl` is the card's picture. */
 export function optionsSheet(app, meta, thumbUrl) {

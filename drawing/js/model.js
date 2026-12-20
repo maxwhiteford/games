@@ -34,13 +34,40 @@ export class History {
   get canRedo() { return this.undone.length > 0; }
 }
 
-/** Canvas sizes, in pixels. A drawing keeps the shape it was started in. */
-export const SHAPES = {
-  portrait: { width: 1200, height: 1600 },
-  landscape: { width: 1600, height: 1200 },
-};
+/** The longest side of a new drawing, in pixels. */
+export const LONG_SIDE = 1600;
+/** No drawing is thinner than this (short side ÷ long side), whatever the window. */
+const MIN_RATIO = 0.4;
 
 export const shapeFor = (w, h) => (w > h ? 'landscape' : 'portrait');
+
+/**
+ * The canvas size for a new drawing: the shape of the screen it is started on,
+ * so it fills that screen, with the long side LONG_SIDE pixels.
+ */
+export function sizeFor(screenW, screenH) {
+  const shape = shapeFor(screenW, screenH);
+  const long = Math.max(screenW, screenH);
+  const short = Math.min(screenW, screenH);
+  const ratio = long > 0 ? Math.min(1, Math.max(MIN_RATIO, short / long)) : 0.75;
+  const side = Math.round(LONG_SIDE * ratio);
+  return shape === 'landscape'
+    ? { shape, width: LONG_SIDE, height: side }
+    : { shape, width: side, height: LONG_SIDE };
+}
+
+/**
+ * How to show a drawing in a space. If its shape is close to the space's, it fills
+ * the space and a sliver may be cut off the edges ("fill"). Otherwise it is shown
+ * whole, smaller, with a frame round it ("framed").
+ */
+export function placeFor(spaceW, spaceH, drawW, drawH, maxCrop = 0.06) {
+  const cover = Math.max(spaceW / drawW, spaceH / drawH);
+  const width = Math.ceil(drawW * cover);
+  const height = Math.ceil(drawH * cover);
+  const crop = Math.max(1 - spaceW / width, 1 - spaceH / height);
+  return crop <= maxCrop ? { mode: 'fill', width, height } : { mode: 'framed' };
+}
 
 /** The biggest box with the given width:height ratio that fits inside `box`. */
 export function fitSize(boxW, boxH, ratio) {
