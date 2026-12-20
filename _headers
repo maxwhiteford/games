@@ -15,3 +15,12 @@
 
 /hangman/index.html
   Cache-Control: no-store
+
+/drawing/sw.js
+  Cache-Control: no-store
+
+/drawing/manifest.webmanifest
+  Cache-Control: no-store
+
+/drawing/index.html
+  Cache-Control: no-store
