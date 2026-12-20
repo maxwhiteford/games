@@ -101,7 +101,8 @@ export function sheet(build, { label, labelledBy, onClose } = {}) {
   return close;
 }
 
-export const openSheet = () => document.querySelector('.sheet-backdrop');
+/** The open sheet, or the open tool or colour picker. Escape closes either. */
+export const openSheet = () => document.querySelector('.sheet-backdrop, .picker:not([hidden])');
 
 function trapFocus(e, box) {
   const items = [...box.querySelectorAll('button, a[href]')].filter((x) => !x.disabled);

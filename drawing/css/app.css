@@ -19,6 +19,7 @@
   --off-bg: #E3E8F2;
   --off-line: #A9B3C9;
   --off-ink: #6B7591;
+  --panel: #EEF3FA;
   --line: 3px solid var(--ink);
   --display: Fredoka, 'Arial Rounded MT Bold', system-ui, sans-serif;
   --body: Nunito, system-ui, sans-serif;
@@ -121,7 +122,7 @@ h1:focus, h1:focus-visible { outline: none; }
 
 .card { position: relative; border: var(--line); border-radius: 20px; background: #fff; box-shadow: 0 5px 0 var(--ink); overflow: hidden; }
 .card-open { display: block; width: 100%; border: 0; background: none; padding: 0; text-align: left; }
-.thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 3 / 4; border-bottom: var(--line); background: #fff; overflow: hidden; }
+.thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 3 / 4; border-bottom: var(--line); background: var(--panel); overflow: hidden; }
 .thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .card-label { display: flex; flex-direction: column; padding: 10px 52px 12px 12px; font-size: 15px; line-height: 1.25; }
 .card-label b { font-weight: 900; }
@@ -147,19 +148,54 @@ h1:focus, h1:focus-visible { outline: none; }
 }
 .update .btn { width: auto; min-height: 44px; font-size: 17px; box-shadow: 0 3px 0 #000; margin-left: auto; padding: 4px 16px; color: var(--ink); }
 
-/* ---------- Drawing ---------- */
+/* ---------- Drawing: the canvas fills the screen, the buttons float on top ---------- */
 
 .draw {
-  max-width: none;
-  height: 100vh;
-  height: 100dvh;
-  min-height: 0;
-  gap: 14px;
-  padding: calc(16px + var(--safe-t)) calc(16px + var(--safe-r)) calc(18px + var(--safe-b)) calc(16px + var(--safe-l));
+  --dock: 64px;    /* the tool and colour buttons */
+  --dock-x: 20px;  /* from the side of the screen */
+  --dock-y: 28px;  /* from the bottom */
+  --pop-x: 16px;   /* the pickers, from the side */
+  --top: 16px;     /* the top row, from the top */
+  position: fixed; inset: 0;
+  display: block;
+  max-width: none; min-height: 0; margin: 0; padding: 0;
+  overflow: hidden;
   -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none;
 }
-.draw-top { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+
+.stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+  background: #fff;
+}
+.paper { position: relative; flex: none; background: #fff; touch-action: none; }
+.paper canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.live { touch-action: none; cursor: crosshair; }
+
+/* A drawing of another shape: shown whole, on sky, with a frame. */
+.draw[data-place="framed"] .stage {
+  background: var(--sky);
+  padding: calc(var(--top) + 64px + var(--safe-t)) calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));
+}
+.draw[data-place="framed"] .paper { box-sizing: content-box; border: var(--line); border-radius: 20px; overflow: hidden; }
+
+.controls {
+  position: absolute; inset: 0; z-index: 2;
+  pointer-events: none;
+  transition: opacity .2s, visibility 0s;
+}
+/* While a finger draws, the buttons go away and can't be pressed. */
+.draw.is-drawing .controls { opacity: 0; visibility: hidden; transition: opacity .1s, visibility 0s .1s; }
+.draw.is-drawing .controls * { pointer-events: none !important; }
+
+.draw-top {
+  position: absolute;
+  top: calc(var(--top) + var(--safe-t)); left: calc(16px + var(--safe-l)); right: calc(16px + var(--safe-r));
+  display: flex; align-items: center; gap: 10px;
+}
+.draw-top > button { pointer-events: auto; }
 .back-btn {
   height: 48px; min-width: 48px; flex: none;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -178,108 +214,124 @@ h1:focus, h1:focus-visible { outline: none; }
 .status[data-kind="saved"] { background: var(--mint); }
 .status[data-kind="error"], .status[data-kind="memory"] { background: var(--missed); }
 
-.draw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
-.stage { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
-.paper {
-  position: relative; flex: none;
-  box-sizing: content-box;
-  background: #fff; border: var(--line); border-radius: 20px; overflow: hidden;
-  touch-action: none;
-}
-.paper canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.live { touch-action: none; cursor: crosshair; }
-
-.panel {
-  flex: none;
-  background: #fff; border: var(--line); border-radius: 24px; box-shadow: 0 6px 0 var(--ink);
-  padding: 10px 12px 12px;
-  display: flex; flex-direction: column; gap: 8px;
-}
-.tools { display: flex; gap: 4px; }
-.tool {
-  flex: 1; min-width: 0; height: 64px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  border-radius: 16px; border: 3px solid transparent; background: transparent; padding: 0;
-  font-size: 12px; font-weight: 900;
-}
-.tool[aria-pressed="true"] { background: var(--sun); border-color: var(--ink); }
-.palette { display: flex; flex-direction: column; gap: 6px; }
-.swatches { display: flex; align-items: center; justify-content: space-between; height: 46px; padding: 0 4px; }
-.swatch {
-  width: 38px; height: 38px; flex: none; padding: 0;
-  border-radius: 50%; border: var(--line); background: var(--c);
-}
-.swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
-.swatch.wide-only { display: none; }
-.swatch.more { background: var(--rainbow); display: flex; align-items: center; justify-content: center; }
-.more-dot {
-  position: relative; width: 20px; height: 20px; border-radius: 50%;
-  background: #fff; border: 2px solid var(--ink);
-}
-.swatch.more:not(.picked) .more-dot::before, .swatch.more:not(.picked) .more-dot::after {
-  content: ''; position: absolute; left: 50%; top: 50%; background: var(--ink); border-radius: 2px;
-  width: 10px; height: 3px; transform: translate(-50%, -50%);
-}
-.swatch.more:not(.picked) .more-dot::after { transform: translate(-50%, -50%) rotate(90deg); }
-.swatch.more.picked .more-dot { width: 22px; height: 22px; }
-.sizes { display: flex; align-items: center; gap: 6px; border-top: 2px dashed var(--off-line); padding-top: 6px; }
-.sizes-label { width: 40px; font-size: 14px; font-weight: 900; }
-.size {
-  width: 48px; height: 44px; flex: none; padding: 0;
+.dock-btn {
+  position: absolute; bottom: calc(var(--dock-y) + var(--safe-b));
+  width: var(--dock); height: var(--dock);
   display: flex; align-items: center; justify-content: center;
-  border-radius: 14px; border: 3px solid var(--off-bg); background: #fff;
+  padding: 0; border-radius: 50%; border: var(--line);
+  box-shadow: 0 5px 0 var(--ink);
+  pointer-events: auto;
+}
+.dock-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+.tool-btn { left: calc(var(--dock-x) + var(--safe-l)); background: var(--sun); }
+.tool-btn svg { width: calc(var(--dock) * .56); height: calc(var(--dock) * .56); }
+.badge {
+  position: absolute; right: -6px; bottom: -6px;
+  width: 26px; height: 26px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #fff; border: var(--line);
+}
+.badge-dot { display: block; border-radius: 50%; }
+.pale .badge-dot { box-shadow: 0 0 0 1.5px var(--off-line); }
+.colour-btn { right: calc(var(--dock-x) + var(--safe-r)); background: var(--rainbow); }
+.colour-dot {
+  width: calc(var(--dock) - 22px); height: calc(var(--dock) - 22px);
+  border-radius: 50%; border: var(--line); box-shadow: 0 0 0 3px #fff;
+}
+
+/* Tapping outside a picker closes it. */
+.scrim { position: absolute; inset: 0; z-index: 1; }
+
+.picker {
+  position: absolute; z-index: 3;
+  left: calc(var(--pop-x) + var(--safe-l)); right: calc(var(--pop-x) + var(--safe-r));
+  bottom: calc(var(--dock-y) + var(--dock) + 20px + var(--safe-b));
+  max-height: calc(100% - var(--dock-y) - var(--dock) - 20px - var(--safe-b) - 12px - var(--safe-t));
+  display: flex; flex-direction: column;
+  background: #fff; border: var(--line); border-radius: 26px; box-shadow: 0 6px 0 var(--ink);
+  animation: pop-in .15s both;
+}
+.picker[hidden] { display: none; }
+.picker-body {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 14px 16px 16px;
+  display: flex; flex-direction: column; gap: 12px;
+  border-radius: 23px;
+}
+/* The little point under a picker, aimed at its button. */
+.tail {
+  position: absolute; bottom: -14px;
+  width: 22px; height: 22px;
+  background: #fff; border-right: var(--line); border-bottom: var(--line);
+  transform: rotate(45deg);
+}
+#tool-picker .tail { left: calc(var(--dock-x) + var(--dock) / 2 - var(--pop-x) - 14px); }
+#colour-picker .tail { right: calc(var(--dock-x) + var(--dock) / 2 - var(--pop-x) - 14px); }
+.picker-head { display: flex; align-items: center; gap: 10px; }
+.picker-title { flex: 1; font-family: var(--display); font-weight: 600; font-size: 22px; line-height: 1.1; }
+.round-btn.small { width: 40px; height: 40px; }
+.picker-sub { font-size: 15px; font-weight: 900; margin-top: 4px; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  height: 84px; min-width: 0; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border-radius: 18px; border: 3px solid transparent; background: var(--panel);
+  font-size: 15px; font-weight: 900;
+}
+.tile[aria-pressed="true"] { background: var(--sun); border-color: var(--ink); }
+.sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.size {
+  height: 56px; min-width: 0; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 16px; border: 3px solid var(--off-bg); background: #fff;
 }
 .size[aria-pressed="true"] { border-color: var(--ink); background: var(--sky); }
-.size-dot { display: block; border-radius: 50%; }
+.size-line .edge { stroke: transparent; }
+.pale .size-line .edge { stroke: var(--off-line); }
 
-/* Sideways: tools on the left, colours and sizes on the right, the canvas in the middle. */
-@media (orientation: landscape) and (min-width: 640px) {
+.colour-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; justify-items: center; }
+.swatch-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.swatch-row[hidden], .picker-sub[hidden] { display: none; }
+.swatch {
+  width: 100%; max-width: 44px; aspect-ratio: 1; flex: none; padding: 0;
+  border-radius: 50%; border: var(--line); background: var(--c);
+}
+.swatch-row .swatch { width: 44px; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
+
+/* Wider screens: the pickers sit by their own button. */
+@media (min-width: 600px) {
+  #tool-picker { right: auto; width: 420px; }
+  #colour-picker { left: auto; width: 420px; }
+}
+@media (min-width: 640px) {
   .back-btn { padding: 0 18px 0 12px; }
   .back-label { display: inline; }
-  .draw-body { flex-direction: row; gap: 16px; }
-  .panel { display: contents; }
-  .tools, .palette {
-    flex: none; align-self: flex-start; max-height: 100%; overflow-y: auto;
-    background: #fff; border: var(--line); border-radius: 24px; box-shadow: 0 6px 0 var(--ink);
-  }
-  .tools { order: -1; width: 100px; flex-direction: column; gap: 6px; padding: 8px; }
-  .tool { flex: none; height: 96px; gap: 4px; font-size: 14px; border-radius: 18px; }
-  .tool svg { width: 40px; height: 40px; }
-  .palette { order: 1; width: 100px; align-items: center; gap: 12px; padding: 14px 8px; }
-  .swatches { display: grid; grid-template-columns: repeat(2, 34px); gap: 12px; height: auto; padding: 0; justify-content: center; }
-  .swatch { width: 34px; height: 34px; }
-  .swatch.wide-only { display: block; }
-  .swatch.more { grid-column: span 2; width: 100%; height: 40px; border-radius: 20px; }
-  .sizes { flex-direction: column; gap: 6px; padding-top: 12px; }
-  .sizes-label { display: none; }
-  .size { width: 64px; height: 48px; }
 }
 
-/* Sideways on a phone: everything smaller so it fits the short screen. */
-@media (orientation: landscape) and (min-width: 640px) and (max-height: 600px) {
-  .draw { gap: 8px; padding-top: calc(8px + var(--safe-t)); padding-bottom: calc(12px + var(--safe-b)); }
-  .draw-top { min-height: 44px; }
+/* Tablets: bigger buttons, further in. */
+@media (min-width: 900px) and (min-height: 700px) {
+  .draw { --dock: 72px; --dock-x: 24px; --pop-x: 24px; --top: 24px; }
+}
+
+/* Phones on their side: everything lower and flatter so it fits. */
+@media (max-height: 500px) {
+  .draw { --dock: 56px; --dock-x: 16px; --dock-y: 16px; --pop-x: 12px; --top: 10px; }
   .back-btn, .round-btn { height: 44px; min-width: 44px; }
   .round-btn { width: 44px; }
-  .draw-body { gap: 10px; }
-  .tools { width: 64px; align-self: stretch; padding: 4px; gap: 2px; }
-  .tool { flex: 1 1 0; height: auto; min-height: 36px; border-radius: 14px; }
-  .tool > span:last-child { display: none; }
-  .tool svg { width: 30px; height: 30px; }
-  .palette { width: 96px; align-self: stretch; padding: 8px 6px; gap: 8px; }
-  .swatches { grid-template-columns: repeat(2, 30px); gap: 8px; }
-  .swatch { width: 30px; height: 30px; }
-  .swatch.more { height: 34px; }
-  .sizes { display: grid; grid-template-columns: repeat(2, 38px); gap: 6px; padding-top: 8px; }
-  .size { width: 38px; height: 38px; border-radius: 12px; }
-}
-
-/* Short phones held upright: a smaller toolbar. */
-@media (orientation: portrait) and (max-height: 700px) {
-  .draw { gap: 10px; padding-top: calc(10px + var(--safe-t)); padding-bottom: calc(14px + var(--safe-b)); }
-  .draw-body { gap: 10px; }
-  .tool { height: 54px; }
-  .tool svg { width: 26px; height: 26px; }
+  .round-btn.small { width: 36px; height: 36px; min-width: 36px; }
+  .picker-body { padding: 10px 14px 12px; gap: 8px; }
+  .picker-sub { margin-top: 0; }
+  #tool-picker, #colour-picker { width: min(560px, calc(100% - 2 * var(--pop-x) - var(--safe-l) - var(--safe-r))); }
+  .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  .tile { height: 64px; gap: 2px; font-size: 12px; border-radius: 16px; }
+  .tile svg { width: 30px; height: 30px; }
+  .size { height: 44px; border-radius: 14px; }
+  .colour-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+  .swatch { max-width: 36px; }
+  .swatch-row { gap: 8px; }
+  .swatch-row .swatch { width: 36px; }
 }
 
 /* ---------- Slide-up sheets ---------- */
@@ -308,12 +360,8 @@ h1:focus, h1:focus-visible { outline: none; }
 .sheet-head-text .sheet-title { font-size: 24px; }
 .sheet-note { font-size: 14px; color: var(--ink-soft); }
 .sheet-sub { font-size: 15px; font-weight: 900; margin-top: 2px; }
-.chip-colour { width: 40px; height: 40px; flex: none; border-radius: 12px; border: var(--line); }
-.sheet-thumb { width: 66px; height: 88px; flex: none; object-fit: contain; border: var(--line); border-radius: 12px; background: #fff; }
+.sheet-thumb { width: 66px; height: 88px; flex: none; object-fit: contain; border: var(--line); border-radius: 12px; background: var(--panel); }
 .sheet-thumb[data-shape="landscape"] { width: 88px; height: 66px; }
-.colour-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; justify-items: center; }
-.colour-row { display: flex; flex-wrap: wrap; gap: 12px; }
-.swatch.big { width: 44px; height: 44px; }
 .menu { display: flex; flex-direction: column; gap: 12px; }
 .menu-btn { justify-content: flex-start; padding: 0 18px; text-align: left; }
 .menu-btn.primary { font-size: 22px; min-height: 64px; }
@@ -333,6 +381,7 @@ h1:focus, h1:focus-visible { outline: none; }
 }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { transform: translateY(12px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {

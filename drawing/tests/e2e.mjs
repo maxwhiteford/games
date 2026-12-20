@@ -109,6 +109,40 @@ async function backHome(page) {
 
 const cards = (page) => page.locator('.card');
 
+/** Choose a tool (and maybe a size) from the tool picker, then close it. */
+async function pickTool(page, name, size) {
+  await page.locator('.tool-btn').click();
+  const picker = page.getByRole('dialog', { name: 'Tools' });
+  await picker.getByRole('button', { name, exact: true }).click();
+  if (size) await picker.getByRole('button', { name: size, exact: true }).click();
+  await picker.getByRole('button', { name: 'Close tools' }).click();
+  await picker.waitFor({ state: 'hidden' });
+}
+
+/** Choose a colour from the colour picker, which closes it. */
+async function pickColour(page, name) {
+  await page.locator('.colour-btn').click();
+  const picker = page.getByRole('dialog', { name: 'Colours' });
+  await picker.getByRole('group', { name: 'All colours' }).getByRole('button', { name, exact: true }).click();
+  await picker.waitFor({ state: 'hidden' });
+}
+
+const openPickers = (page) => page.locator('.picker:not([hidden])').count();
+const controlsShowing = (page) => page.locator('.controls').evaluate((c) => getComputedStyle(c).visibility === 'visible');
+const waitControls = (page) => page.waitForFunction(() => getComputedStyle(document.querySelector('.controls')).visibility === 'visible');
+
+/** Send touches with the browser's own touch input, like a real finger. */
+async function finger(page) {
+  const cdp = await page.context().newCDPSession(page);
+  return (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+}
+
+/** The colour of the main canvas under a point on the screen. */
+const pixelAtScreen = async (page, x, y) => {
+  const box = await page.locator('canvas.live').boundingBox();
+  return pixel(page, (x - box.x) / box.width, (y - box.y) / box.height);
+};
+
 // ----- Scenarios -----
 
 await scenario('Home starts empty', async (page) => {
@@ -119,9 +153,8 @@ await scenario('Home starts empty', async (page) => {
 await scenario('A drawing saves by itself and comes back after a reload', async (page) => {
   await newDrawing(page);
   assert.equal(await page.locator('.status').innerText(), 'Start drawing!');
-  await button(page, 'Marker').click();
-  await page.locator('.swatch[aria-label="Red"]').click();
-  await button(page, 'Extra thick').click();
+  await pickTool(page, 'Marker', 'Extra thick');
+  await pickColour(page, 'Red');
   await stroke(page, line(0.5));
   await waitSaved(page);
   const before = await pixel(page, 0.5, 0.5);
@@ -169,52 +202,121 @@ await scenario('Every tool draws, and undo rebuilds the picture exactly', async 
   await newDrawing(page);
   const tools = ['Pencil', 'Crayon', 'Marker', 'Paint', 'Spray'];
   for (let i = 0; i < tools.length; i++) {
-    await button(page, tools[i]).click();
-    await button(page, 'Thick').click();
+    await pickTool(page, tools[i], 'Thick');
     await stroke(page, line(0.15 + i * 0.15));
     assert.ok(!isWhite(await pixel(page, 0.5, 0.15 + i * 0.15)) || tools[i] === 'Spray', `${tools[i]} draws`);
   }
   const picture = await canvasData(page);
-  await button(page, 'Eraser').click();
-  await button(page, 'Extra thick').click();
+  await pickTool(page, 'Eraser', 'Extra thick');
   await stroke(page, [[0.5, 0.05], [0.5, 0.95]]);
   assert.ok(isWhite(await pixel(page, 0.5, 0.45)), 'the eraser rubs out');
   await button(page, 'Undo').click();
   assert.equal(await canvasData(page), picture, 'the picture after undo matches the one before, pixel for pixel');
 });
 
-await scenario('More colours, and picking a colour while rubbing out goes back to drawing', async (page) => {
+await scenario('Picking a colour while rubbing out goes back to drawing', async (page) => {
   await newDrawing(page);
-  await button(page, 'Paint').click();
-  await button(page, 'Eraser').click();
-  await button(page, 'More colours').click();
-  const sheet = page.getByRole('dialog', { name: 'Pick a colour' });
-  await sheet.waitFor();
-  await sheet.getByRole('button', { name: 'Brown', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Draw with this colour' }).click();
-  await sheet.waitFor({ state: 'detached' });
-  assert.equal(await button(page, 'Paint').getAttribute('aria-pressed'), 'true', 'back to the last tool that draws');
-  assert.equal(await page.getByRole('button', { name: 'More colours, Brown chosen' }).getAttribute('aria-pressed'), 'true');
-  await button(page, 'Extra thick').click();
+  await pickTool(page, 'Paint');
+  await pickTool(page, 'Eraser');
+  assert.match(await page.locator('.tool-btn').getAttribute('aria-label'), /^Tool: Eraser/);
+  await pickColour(page, 'Brown');
+  assert.match(await page.locator('.tool-btn').getAttribute('aria-label'), /^Tool: Paint/, 'back to the last tool that draws');
+  assert.equal(await page.locator('.colour-btn').getAttribute('aria-label'), 'Colour: Brown. Change colour');
+  await pickTool(page, 'Paint', 'Extra thick');
   await stroke(page, line(0.5));
   assert.ok(near(await pixel(page, 0.5, 0.5), [0x8A, 0x5A, 0x35]), 'paints in brown');
 
-  await button(page, 'More colours, Brown chosen').click();
-  await page.getByRole('group', { name: 'Used in this drawing' }).getByRole('button', { name: 'Brown' }).waitFor();
+  // The colour picker lists the colours used so far, and Escape closes it.
+  await page.locator('.colour-btn').click();
+  const used = page.getByRole('group', { name: 'Used in this drawing' });
+  await used.getByRole('button', { name: 'Brown' }).waitFor();
+  assert.equal(await used.getByRole('button').count(), 1);
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.getByRole('dialog', { name: 'Colours' }).waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('colour-btn')), true, 'focus goes back to the colour button');
 });
+
+await scenario('The tool picker stays open while you choose, and shows what is chosen', async (page) => {
+  await newDrawing(page);
+  await page.locator('.tool-btn').click();
+  const picker = page.getByRole('dialog', { name: 'Tools' });
+  assert.equal(await page.locator('.tool-btn').getAttribute('aria-expanded'), 'true');
+  await picker.getByRole('button', { name: 'Crayon', exact: true }).click();
+  await picker.getByRole('button', { name: 'Thick', exact: true }).click();
+  assert.ok(await picker.isVisible(), 'still open');
+  assert.equal(await picker.getByRole('button', { name: 'Crayon', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await picker.getByRole('button', { name: 'Thick', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.tool-btn').getAttribute('aria-label'), 'Tool: Crayon, thick. Change tool or size');
+  assert.equal(await page.locator('.badge-dot').evaluate((d) => d.style.width), '11px', 'the badge shows the size');
+  // The tool button again closes it; the colour button swaps to the other picker.
+  await page.locator('.tool-btn').click();
+  await picker.waitFor({ state: 'hidden' });
+  await page.locator('.tool-btn').click();
+  await page.locator('.colour-btn').click();
+  await page.getByRole('dialog', { name: 'Colours' }).waitFor();
+  assert.equal(await openPickers(page), 1);
+  // The phone's back button closes a picker and stays on the drawing.
+  await page.goBack();
+  await page.waitForFunction(() => !document.querySelector('.picker:not([hidden])'));
+  assert.equal(await page.locator('.draw').count(), 1);
+});
+
+await scenario('Tapping outside a picker closes it without drawing', async (page) => {
+  await newDrawing(page);
+  await page.locator('.tool-btn').click();
+  await page.getByRole('dialog', { name: 'Tools' }).waitFor();
+  await stroke(page, line(0.2));
+  assert.equal(await openPickers(page), 0, 'the picker closed');
+  assert.ok(isWhite(await pixel(page, 0.5, 0.2)), 'nothing was drawn');
+  assert.equal(await button(page, 'Undo').isDisabled(), true);
+  await stroke(page, line(0.2));
+  assert.ok(!isWhite(await pixel(page, 0.5, 0.2)), 'the next stroke draws');
+});
+
+await scenario('A finger dragged over a button keeps drawing; the buttons hide until it lifts', async (page) => {
+  await newDrawing(page);
+  const btn = await page.locator('.colour-btn').boundingBox();
+  const cx = btn.x + btn.width / 2;
+  const cy = btn.y + btn.height / 2;
+  const touch = await finger(page);
+  await touch('touchStart', 120, 400);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', 120 + ((cx - 120) * i) / 10, 400 + ((cy - 400) * i) / 10);
+  assert.equal(await controlsShowing(page), false, 'the buttons are hidden mid-stroke');
+  await touch('touchMove', cx + 2, cy - 2);
+  await touch('touchEnd');
+  assert.equal(await openPickers(page), 0, 'the colour button was not pressed');
+  assert.equal(await page.locator('.colour-btn').getAttribute('aria-expanded'), 'false');
+  assert.ok(!isWhite(await pixelAtScreen(page, cx, cy)), 'the stroke went under the button');
+  assert.equal(await controlsShowing(page), false, 'still hidden just after lifting');
+  await waitControls(page);
+
+  // A new stroke straight after lifting keeps them hidden.
+  await touch('touchStart', 100, 300);
+  await touch('touchMove', 200, 320);
+  await touch('touchEnd');
+  await page.waitForTimeout(250);
+  await touch('touchStart', 100, 340);
+  await touch('touchMove', 200, 360);
+  await page.waitForTimeout(400);
+  assert.equal(await controlsShowing(page), false, 'hidden all through a quick run of strokes');
+  await touch('touchEnd');
+
+  // A tap that starts on a showing button presses it.
+  await waitControls(page);
+  await page.locator('.colour-btn').tap();
+  await page.getByRole('dialog', { name: 'Colours' }).waitFor();
+}, { touch: true });
 
 await scenario('The chosen tool, colour and size are remembered', async (page) => {
   await newDrawing(page);
-  await button(page, 'Crayon').click();
-  await page.locator('.swatch[aria-label="Green"]').click();
-  await button(page, 'Thin').click();
+  await pickTool(page, 'Crayon', 'Thin');
+  await pickColour(page, 'Green');
   await page.reload();
   await newDrawing(page);
-  assert.equal(await button(page, 'Crayon').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('.swatch[aria-label="Green"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(await button(page, 'Thin').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.tool-btn').getAttribute('aria-label'), 'Tool: Crayon, thin. Change tool or size');
+  assert.equal(await page.locator('.colour-btn').getAttribute('aria-label'), 'Colour: Green. Change colour');
+  await page.locator('.colour-btn').click();
+  assert.equal(await page.getByRole('dialog', { name: 'Colours' }).getByRole('group', { name: 'All colours' }).getByRole('button', { name: 'Green', exact: true }).getAttribute('aria-pressed'), 'true');
 });
 
 await scenario('Copy, save as a picture, and delete', async (page) => {
@@ -284,36 +386,97 @@ await scenario('Drawing with a finger works and does not scroll the page', async
   assert.equal(await page.evaluate(() => window.scrollY), 0);
 }, { viewport: { width: 390, height: 844 }, touch: true });
 
-await scenario('On a tablet held sideways, tools are left and colours right', async (page) => {
-  await newDrawing(page);
-  const tools = await page.locator('.tools').boundingBox();
+/** Checks the canvas fills the screen and the buttons sit in the corners. */
+async function checkFullScreen(page, { width, height }) {
+  assert.equal(await page.locator('.draw').getAttribute('data-place'), 'fill');
   const paper = await page.locator('.paper').boundingBox();
-  const palette = await page.locator('.palette').boundingBox();
-  assert.ok(tools.x + tools.width <= paper.x, 'tools to the left');
-  assert.ok(palette.x >= paper.x + paper.width, 'colours to the right');
-  assert.ok(paper.width > paper.height, 'a new drawing here is wide');
-  assert.ok(await page.locator('.swatch[aria-label="Pink"]').isVisible(), 'the extra colours show');
+  assert.ok(paper.x <= 0 && paper.y <= 0 && paper.x + paper.width >= width && paper.y + paper.height >= height, 'the canvas fills the screen');
+  const tool = await page.locator('.tool-btn').boundingBox();
+  const colour = await page.locator('.colour-btn').boundingBox();
+  assert.ok(tool.x < 40 && tool.y + tool.height > height - 60, 'tool button bottom left');
+  assert.ok(colour.x + colour.width > width - 40 && colour.y + colour.height > height - 60, 'colour button bottom right');
+  assert.equal(await page.locator('.tool-btn').innerText(), '', 'no words on the buttons');
+}
+
+/** Opens each picker and checks it is all on screen. */
+async function checkPickersFit(page, { width, height }) {
+  for (const [btn, name] of [['.tool-btn', 'Tools'], ['.colour-btn', 'Colours']]) {
+    await page.locator(btn).click();
+    const dialog = page.getByRole('dialog', { name });
+    await page.waitForTimeout(250); // the pop-in animation
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, `${name} fits on screen`);
+    const scrolls = await dialog.locator('.picker-body').evaluate((b) => b.scrollHeight > b.clientHeight + 1);
+    assert.equal(scrolls, false, `${name} shows everything without scrolling`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  }
+}
+
+await scenario('On a phone, the canvas fills the screen', async (page) => {
+  const size = { width: 390, height: 844 };
+  await newDrawing(page);
+  await checkFullScreen(page, size);
+  await checkPickersFit(page, size);
+  await stroke(page, [[0.5, 0.02], [0.5, 0.98]]);
+  assert.ok(!isWhite(await pixel(page, 0.5, 0.03)) && !isWhite(await pixel(page, 0.5, 0.97)), 'you can draw right to the edges');
+});
+
+await scenario('On a tablet held sideways, the canvas fills the screen', async (page) => {
+  const size = { width: 1180, height: 820 };
+  await newDrawing(page);
+  await checkFullScreen(page, size);
+  assert.equal((await page.locator('.tool-btn').boundingBox()).width, 72, 'bigger buttons');
+  await checkPickersFit(page, size);
+  await page.locator('.tool-btn').click();
+  const tools = await page.getByRole('dialog', { name: 'Tools' }).boundingBox();
+  assert.ok(tools.x < 40 && tools.width <= 430, 'the tool picker sits by its button');
+  await page.keyboard.press('Escape');
+  await page.locator('.colour-btn').click();
+  const colours = await page.getByRole('dialog', { name: 'Colours' }).boundingBox();
+  assert.ok(colours.x + colours.width > size.width - 40, 'the colour picker sits by its button');
+  await page.keyboard.press('Escape');
   await stroke(page, line(0.5));
   await waitSaved(page);
 }, { viewport: { width: 1180, height: 820 } });
 
 await scenario('Sideways on a phone, everything fits', async (page) => {
+  const size = { width: 844, height: 390 };
   await newDrawing(page);
-  for (const sel of ['.tools', '.palette', '.paper', '.draw-top']) {
-    const b = await page.locator(sel).boundingBox();
-    assert.ok(b.y >= 0 && b.y + b.height <= 390 + 1, `${sel} fits on screen`);
-  }
+  await checkFullScreen(page, size);
+  await checkPickersFit(page, size);
   await stroke(page, line(0.5));
   assert.ok(!isWhite(await pixel(page, 0.5, 0.5)));
 }, { viewport: { width: 844, height: 390 } });
 
-await scenario('A small phone fits the whole toolbar', async (page) => {
+await scenario('A small phone fits both pickers', async (page) => {
+  const size = { width: 375, height: 667 };
   await newDrawing(page);
-  const panel = await page.locator('.panel').boundingBox();
-  assert.ok(panel.y + panel.height <= 667, 'the toolbar is on screen');
-  const paper = await page.locator('.paper').boundingBox();
-  assert.ok(paper.height > 250, 'and there is still room to draw');
+  await checkFullScreen(page, size);
+  await checkPickersFit(page, size);
 }, { viewport: { width: 375, height: 667 } });
+
+await scenario('A drawing of another shape is shown whole, with a frame', async (page) => {
+  await newDrawing(page);
+  await stroke(page, line(0.5, 0.05, 0.95));
+  await waitSaved(page);
+  // Turned on its side while open.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('.draw').dataset.place === 'framed');
+  const paper = await page.locator('.paper').boundingBox();
+  assert.ok(paper.x >= 0 && paper.x + paper.width <= 390 && paper.width > paper.height, 'the whole wide drawing is on screen');
+  await stroke(page, line(0.7));
+  assert.ok(!isWhite(await pixel(page, 0.5, 0.7)), 'and you can still draw on it');
+  await waitSaved(page);
+  // Opened again on the tall screen, it is still framed, then fills when turned back.
+  await backHome(page);
+  await page.getByRole('button', { name: /^Open drawing/ }).click();
+  await page.locator('.draw[data-ready="true"]').waitFor();
+  assert.equal(await page.locator('.draw').getAttribute('data-place'), 'framed');
+  assert.ok(!isWhite(await pixel(page, 0.5, 0.5)), 'the first stroke is there');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => document.querySelector('.draw').dataset.place === 'fill');
+}, { viewport: { width: 844, height: 390 } });
 
 await scenario('Works offline after the first visit', async (page, context) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
