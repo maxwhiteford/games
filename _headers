@@ -24,3 +24,9 @@
 
 /drawing/index.html
   Cache-Control: no-store
+
+/chess/
+  Cache-Control: no-store
+
+/chess/index.html
+  Cache-Control: no-store

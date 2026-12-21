@@ -1,4 +1,4 @@
-const CACHE_VERSION = "2026-12-13-02"; // bump this every deploy (or inject at build-time)
+const CACHE_VERSION = "2026-12-21-01"; // bump this every deploy (or inject at build-time)
 const PRECACHE = `games-precache-${CACHE_VERSION}`;
 const RUNTIME  = `games-runtime-${CACHE_VERSION}`;
 
@@ -102,6 +102,10 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Chess talks to its server for ratings, history and friend games. Those
+  // answers change all the time, so never serve them from a cache.
+  if (url.pathname.startsWith("/chess/api/") || url.pathname.startsWith("/chess/ws/")) return;
 
   // Navigation: network-first, fallback to cached page
   if (req.mode === "navigate") {

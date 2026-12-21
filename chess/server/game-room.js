@@ -1,6 +1,6 @@
-import { Chess } from 'chess.js';
-import { updateRating } from '../shared/rating.js';
-import { randomName } from '../shared/names.js';
+import { Chess } from '../js/vendor/chess.js';
+import { updateRating } from '../js/shared/rating.js';
+import { randomName } from '../js/shared/names.js';
 
 // One instance per PvP room. Holds the authoritative game state, relays moves
 // between the two connected players in real time, and writes the final result
@@ -82,9 +82,13 @@ export class GameRoom {
 
   async fetch(request) {
     await this.load();
-    // The room id is the path segment after /ws/. Capture it so we can mirror
-    // the game into D1 (for the player's "continue playing" list).
-    this.roomId = this.roomId || new URL(request.url).pathname.split('/')[2];
+    // The room id is the path segment after /ws/ (the site serves chess under
+    // /chess/, so the full path is /chess/ws/<room>). Capture it so we can
+    // mirror the game into D1 (for the player's "continue playing" list).
+    if (!this.roomId) {
+      const m = new URL(request.url).pathname.match(/\/ws\/([^/]+)/);
+      if (m) this.roomId = decodeURIComponent(m[1]);
+    }
     const upgrade = request.headers.get('Upgrade');
     if (upgrade !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });

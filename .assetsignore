@@ -1,0 +1,23 @@
+# Files in this folder that are NOT served to players.
+# Same syntax as .gitignore. See wrangler.toml.
+
+.git
+.gitignore
+.assetsignore
+node_modules
+.wrangler
+.dev.vars
+package.json
+package-lock.json
+wrangler.toml
+worker.js
+README.md
+
+# Chess server code and database schema
+chess/server
+chess/migrations
+chess/README.md
+
+# Per-game tooling
+**/package.json
+**/tests

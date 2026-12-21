@@ -1,6 +1,6 @@
-import { Chess } from 'chess.js';
-import { ratingToAiDepth, ratingToBlunderChance, DEFAULT_RATING } from '../shared/rating.js';
-import { randomName } from '../shared/names.js';
+import { Chess } from './vendor/chess.js';
+import { ratingToAiDepth, ratingToBlunderChance, DEFAULT_RATING } from './shared/rating.js';
+import { randomName } from './shared/names.js';
 
 // ---------------------------------------------------------------------------
 // Player identity (anonymous device token in localStorage)
@@ -17,7 +17,8 @@ function saveLocalPlayer(p) {
 let player = loadLocalPlayer();
 
 async function api(path, method = 'GET', body) {
-  const res = await fetch('/api' + path, {
+  // Relative to this page, so it reaches /chess/api/… wherever chess is served.
+  const res = await fetch('api' + path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined
@@ -484,7 +485,7 @@ class AiGame {
     this._lastSavedPgn = null;
     this._saving = false;
     this._saveChain = Promise.resolve();
-    this.worker = new Worker('/ai-worker.js', { type: 'module' });
+    this.worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => this.onAiMove(e.data.move);
     this.thinking = false;
     this.render();
@@ -726,8 +727,11 @@ class PvpGame {
   }
 
   connect() {
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${proto}://${location.host}/ws/${this.roomId}?playerId=${encodeURIComponent(player.id)}&name=${encodeURIComponent(player.display_name)}`;
+    const wsUrl = new URL('ws/' + encodeURIComponent(this.roomId), location.href);
+    wsUrl.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    wsUrl.search = `?playerId=${encodeURIComponent(player.id)}&name=${encodeURIComponent(player.display_name)}`;
+    wsUrl.hash = '';
+    const url = wsUrl.href;
     this.ws = new WebSocket(url);
     this.ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     this.ws.onclose = () => { if (!this.finished) this.setStatus('Disconnected', 'Reconnecting…'); setTimeout(() => { if (!this.finished) this.connect(); }, 1500); };

@@ -44,6 +44,21 @@ body::before {
 
 #app { max-width: 980px; margin: 0 auto; padding: 24px 18px 60px; }
 
+/* Link back to the games hub (chess lives at /chess/ on the games site). */
+.site-nav { max-width: 980px; margin: 0 auto; padding: 14px 18px 0; }
+.back-to-games {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1.5px solid var(--paper-deep);
+  border-radius: 999px;
+  background: rgba(255,255,255,0.5);
+  color: var(--ink-soft);
+  font-size: 13px; font-weight: 700;
+  text-decoration: none;
+}
+.back-to-games:hover { color: var(--ink); background: rgba(255,255,255,0.8); }
+.site-nav + #app { padding-top: 14px; }
+
 h1, h2, h3, .display { font-family: 'Fraunces', Georgia, serif; }
 
 /* ---- Header ---- */

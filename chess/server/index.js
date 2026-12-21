@@ -1,5 +1,5 @@
-import { updateRating, DEFAULT_RATING } from '../shared/rating.js';
-import { randomName } from '../shared/names.js';
+import { updateRating, DEFAULT_RATING } from '../js/shared/rating.js';
+import { randomName } from '../js/shared/names.js';
 
 // ---- Helpers ---------------------------------------------------------------
 
@@ -35,8 +35,7 @@ async function ensurePlayer(env, id, name) {
 
 // ---- API router ------------------------------------------------------------
 
-async function handleApi(request, env, url) {
-  const path = url.pathname.replace(/^\/api/, '');
+async function handleApi(request, env, path) {
 
   // Create or fetch a player profile by device token.
   if (path === '/player' && request.method === 'POST') {
@@ -191,31 +190,31 @@ async function handleApi(request, env, url) {
   return json({ error: 'not found' }, 404);
 }
 
-// ---- Worker entry ----------------------------------------------------------
+// ---- Entry -----------------------------------------------------------------
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
+// Chess is served under /chess/ on the games site. The site's Worker
+// (worker.js at the repo root) calls this for every /chess/ request that is not
+// a static file. Returns null for paths chess does not handle.
+export async function handleChess(request, env) {
+  const url = new URL(request.url);
 
-    // WebSocket / state for a PvP room is handled by a Durable Object.
-    if (url.pathname.startsWith('/ws/')) {
-      const roomId = url.pathname.split('/')[2];
-      const id = env.GAME_ROOM.idFromName(roomId);
-      const stub = env.GAME_ROOM.get(id);
-      return stub.fetch(request);
-    }
-
-    if (url.pathname.startsWith('/api/')) {
-      try {
-        return await handleApi(request, env, url);
-      } catch (err) {
-        return json({ error: String(err && err.message || err) }, 500);
-      }
-    }
-
-    // Everything else: static client assets.
-    return env.ASSETS.fetch(request);
+  // WebSocket / state for a PvP room is handled by a Durable Object.
+  const ws = url.pathname.match(/^\/chess\/ws\/([^/]+)/);
+  if (ws) {
+    const roomId = decodeURIComponent(ws[1]);
+    const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(roomId));
+    return stub.fetch(request);
   }
-};
+
+  if (url.pathname.startsWith('/chess/api/')) {
+    try {
+      return await handleApi(request, env, url.pathname.slice('/chess/api'.length));
+    } catch (err) {
+      return json({ error: String(err && err.message || err) }, 500);
+    }
+  }
+
+  return null;
+}
 
 export { GameRoom } from './game-room.js';
