@@ -2,70 +2,91 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Games</title>
-
-  <!-- PWA -->
+  <meta name="description" content="Puzzles, strategy and play: Sudoku, Nonogram, Chess, Hangman and Drawing." />
+  <meta name="theme-color" content="#F3F5FA" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0E1322" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <meta name="theme-color" content="#0b1020" />
+  <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-
-  <link rel="stylesheet" href="./common.css" />
+  <link rel="preload" href="./shared/fonts/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <link rel="stylesheet" href="./hub.css" />
 </head>
 <body>
-  <header class="topbar">
-    <h1>Games</h1>
-    <div class="topbar-right">
-      <span class="pill" id="pwaStatus">Offline-ready</span>
-    </div>
-  </header>
+  <main class="page hub">
+    <header class="hub-head">
+      <img class="hub-logo" src="./icons/icon-192.png" alt="" width="44" height="44" />
+      <div>
+        <h1>Games</h1>
+        <p class="muted">Puzzles, strategy and play. Everything saves on this device.</p>
+      </div>
+    </header>
 
-  <main class="hub">
-    <section class="card">
-      <h2>Pick a game</h2>
-      <div class="grid">
-        <a class="gameTile" href="./sudoku/">
-          <div class="gameTitle">Sudoku</div>
-          <div class="gameDesc">Classic 9×9 logic puzzle</div>
+    <section aria-labelledby="older">
+      <div class="group-head">
+        <h2 id="older">Puzzles &amp; strategy</h2>
+        <span class="badge">Ages 10 and up</span>
+      </div>
+      <div class="tiles">
+        <a class="tile" href="./sudoku/" style="--tile: var(--sudoku)">
+          <img src="./sudoku/icons/icon-192.png" alt="" width="56" height="56" />
+          <div class="tile-text">
+            <h3>Sudoku</h3>
+            <p>Fill every row, column and box with 1 to 9. Four levels, and hints that explain the next step.</p>
+          </div>
         </a>
-
-        <a class="gameTile" href="./nonogram/">
-          <div class="gameTitle">Nonogram</div>
-          <div class="gameDesc">Picture-cross / griddler</div>
+        <a class="tile" href="./nonogram/" style="--tile: var(--nonogram)">
+          <img src="./nonogram/icons/icon-192.png" alt="" width="56" height="56" />
+          <div class="tile-text">
+            <h3>Nonogram</h3>
+            <p>Use the number clues to fill in the grid and uncover a hidden picture.</p>
+          </div>
         </a>
-
-        <a class="gameTile" href="./hangman/">
-          <div class="gameTitle">Hangman</div>
-          <div class="gameDesc">Guess the word, on your own or pass-and-play with friends</div>
-        </a>
-
-        <a class="gameTile" href="./drawing/">
-          <div class="gameTitle">Drawing</div>
-          <div class="gameDesc">Draw with your finger using pencils, crayons, paint and more</div>
-        </a>
-
-        <a class="gameTile" href="./chess/">
-          <div class="gameTitle">Chess</div>
-          <div class="gameDesc">Play the computer or challenge a friend, and climb the ratings</div>
+        <a class="tile" href="./chess/" style="--tile: var(--chess)">
+          <img src="./chess/icons/icon-192.png" alt="" width="56" height="56" />
+          <div class="tile-text">
+            <h3>Chess</h3>
+            <p>Play a computer that matches your rating, or send a friend a link and play live.</p>
+          </div>
         </a>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Offline</h2>
-      <p class="muted">
-        Install this app to play offline. Once you’ve opened each game at least once, they’ll be available without internet.
-        Chess needs a connection, because it saves your rating and plays friends online.
-      </p>
+    <section aria-labelledby="younger">
+      <div class="group-head">
+        <h2 id="younger">For younger players</h2>
+        <span class="badge">Ages 4 to 9</span>
+      </div>
+      <div class="tiles bright">
+        <a class="tile" href="./hangman/">
+          <img src="./hangman/icons/icon-192.png" alt="" width="56" height="56" />
+          <div class="tile-text">
+            <h3>Hangman</h3>
+            <p>Guess the word, on your own or passing the phone around with friends.</p>
+          </div>
+        </a>
+        <a class="tile" href="./drawing/">
+          <img src="./drawing/icons/icon-192.png" alt="" width="56" height="56" />
+          <div class="tile-text">
+            <h3>Drawing</h3>
+            <p>Draw with your finger using pencils, crayons, paint and more.</p>
+          </div>
+        </a>
+      </div>
     </section>
+
+    <footer class="hub-foot faint">
+      <p>Add this site to your home screen to play offline. Each game works without internet once you have opened it.
+      Chess needs internet for ratings and games with friends, but you can always play the computer.</p>
+    </footer>
   </main>
 
-  <footer class="footer">
-    <span>Hosted on Cloudflare</span>
-  </footer>
-
-  <script src="./common.js"></script>
+  <script type="module">
+    import { registerServiceWorker } from './shared/ui.js';
+    registerServiceWorker('./sw.js', { scope: './', name: 'Games' });
+  </script>
 </body>
 </html>

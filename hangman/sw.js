@@ -2,7 +2,7 @@
 // then served from the cache first so it works with no connection at all.
 // Bump VERSION whenever any file below changes.
 
-const VERSION = '2026-12-13-03';
+const VERSION = '2026-12-21-01';
 const CACHE = `hangman-${VERSION}`;
 
 const FILES = [

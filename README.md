@@ -1,0 +1,76 @@
+# Games
+
+A small set of browser games, served from one Cloudflare Worker.
+
+| Game | Folder | For | Saves to |
+|---|---|---|---|
+| Sudoku | `sudoku/` | 10 and up | this device |
+| Nonogram | `nonogram/` | 10 and up | this device |
+| Chess | `chess/` | 10 and up | the server (ratings, games with friends) and this device (games against the computer) |
+| Hangman | `hangman/` | 4 to 9 | this device |
+| Drawing | `drawing/` | 4 to 9 | this device |
+
+The home page (`index.html`) lists them in two groups. Every game is a separate app you can add to a home screen. Every game works offline once it has loaded, except Chess against a friend.
+
+## Two styles
+
+- **Ages 10 and up** (the home page, Sudoku, Nonogram and Chess) share `shared/ui.css` and `shared/ui.js`. The look is compact, with 38px controls, light and dark themes that follow the device, and one accent colour per game. `shared/ui.js` has the small helpers every game uses, such as building elements, icons, sheets, toasts, saving and service worker updates.
+- **Ages 4 to 9** (Hangman and Drawing) keep their own bright style, with big buttons and rounded fonts. Each has its own copy of its CSS, fonts and helpers, so changes to `shared/` never reach them.
+
+There is no build step anywhere. Every file in the repository is served as it is, apart from the ones listed in `.assetsignore`.
+
+## How it is served
+
+`wrangler.toml` describes one Worker called `games`:
+
+- `worker.js` sends `/chess/api/…` and `/chess/ws/…` to the chess server code in `chess/server/`. Everything else is a static file.
+- The chess database is D1 (`chess_db`), and its schema is in `chess/migrations/`.
+- Games between friends run in a Durable Object (`GameRoom`).
+- `_headers` stops browsers caching each game's page, manifest and service worker, so updates arrive promptly.
+
+## Running it locally
+
+    npm install
+    npm run db:migrate:local     # once, to create the local chess database
+    npm run dev                  # http://127.0.0.1:8787
+
+## Tests
+
+    npm test                     # unit tests for every game (Node 20+)
+    npm run test:e2e             # whole-site browser tests; needs `npm run dev` running
+
+`npm run test:e2e` uses Playwright with Chromium (`npx playwright install chromium`). It loads every game, solves a Sudoku and a Nonogram with hints, and plays Chess against the computer and between two browsers. Set `BASE_URL` to test a deployed copy. Hangman and Drawing also have their own browser tests: run `npm run e2e` in their folders.
+
+## Changing a game
+
+Each game's `sw.js` keeps its files for offline play. When you change a file, bump `VERSION` in that game's `sw.js`. Players then get an "update" message. If you add a file, list it in `FILES`.
+
+A change to `shared/` affects the home page, Sudoku, Nonogram and Chess, so bump `VERSION` in all four `sw.js` files.
+
+## Deploying
+
+Deploy from the command line:
+
+    npx wrangler login
+    npm run db:migrate:remote    # only when chess/migrations has a new file
+    npm run deploy
+
+Or connect the repository to a Worker in the Cloudflare dashboard (Workers & Pages → Create → Import a repository). Leave the build command empty and set the deploy command to `npx wrangler deploy`. Every push to `main` then deploys.
+
+### Moving from the old setup
+
+Before this change, the site was a Cloudflare Pages project and Chess was a separate Worker (`knight-school-chess`). To switch over:
+
+1. Create the `games` Worker as above. It uses the existing `chess_db` database, which is already migrated, so ratings, games and the leaderboard carry over.
+2. Check the Worker's `workers.dev` address.
+3. Move the custom domain from the Pages project to the Worker (Worker → Settings → Domains & Routes). Then delete the Pages project.
+4. Delete or keep the old `knight-school-chess` Worker. The `knight-school-chess` repository can then be archived. Its history is kept here under `chess/`.
+
+Two things do not carry over, because the site now has a different address:
+
+- Players' chess identities are stored in their browser, per address. A player who used the old chess address gets a new player and a new rating at the new one. Their old record stays in the database and on the leaderboard.
+- Saved progress in Sudoku and Nonogram uses new keys (`sudoku.v1.…`, `nonogram.v1.…`) because both games were rebuilt. Progress from the old versions is not kept.
+
+## Licences
+
+The Nunito font (`shared/fonts/`) is under the SIL Open Font License. chess.js (`chess/js/vendor/`) is under the BSD 2-Clause licence. See the licence files next to each.

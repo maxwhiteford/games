@@ -6,7 +6,9 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply chess_db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply chess_db --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply chess_db --remote",
+    "test": "npm test --prefix sudoku && npm test --prefix nonogram && npm test --prefix hangman && npm test --prefix drawing",
+    "test:e2e": "node --test tests/*.e2e.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.176.0"

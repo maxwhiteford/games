@@ -13,6 +13,7 @@ export function home(app) {
 
   return h('div.screen.home',
     cloud('c1'), cloud('c2'),
+    h('a.icon-btn.games-btn', { href: '../', 'aria-label': 'Back to all games' }, icon('back', 26)),
     h('button.icon-btn.settings-btn', { type: 'button', 'aria-label': 'Settings for grown-ups', onclick: () => app.go('gate') }, icon('gear', 26)),
     h('div.home-hero',
       title,
