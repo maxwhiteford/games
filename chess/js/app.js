@@ -700,7 +700,7 @@ class PvpGame {
 
 // ---------- Start ----------
 
-registerServiceWorker('./sw.js', { name: 'Chess' });
+registerServiceWorker({ name: 'Chess' });
 renderIdentity();
 (async function boot() {
   const firstVisit = !player;

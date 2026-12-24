@@ -299,7 +299,7 @@ await scenario('Works offline after the first visit', async (page, context) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'page is controlled');
-  const cached = await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('hangman-')));
+  const cached = await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-hangman-')));
   assert.equal(cached.length, 1);
   // Opening the page again, now served by the offline copy, must work online too.
   await page.reload();

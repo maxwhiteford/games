@@ -1,5 +1,6 @@
 // Start-up, switching screens, the back button and offline updates.
 
+import { startOffline } from '../../shared/offline.js';
 import { openStore, loadTools, saveTools } from './store.js';
 import { openSheet } from './ui.js';
 import { home } from './screens/home.js';
@@ -77,29 +78,12 @@ window.addEventListener('popstate', () => {
 // ----- Offline support and updates -----
 
 function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', async () => {
-    try {
-      const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      const offer = (worker) => {
-        app.updateReady = () => worker.postMessage({ type: 'SKIP_WAITING' });
-        app.refresh();
-      };
-      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        w?.addEventListener('statechange', () => {
-          if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w);
-        });
-      });
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloaded || !app.updateReady) return;
-        reloaded = true;
-        location.reload();
-      });
-      reg.update().catch(() => {});
-    } catch { /* offline support unavailable; the game still works online */ }
+  // The site's one service worker saves every game, this one included.
+  startOffline({
+    onUpdate: (apply) => {
+      app.updateReady = apply;
+      app.refresh();
+    },
   });
 }
 

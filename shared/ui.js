@@ -1,6 +1,8 @@
 // Shared helpers for the ages 10+ games (the hub, Sudoku, Nonogram, Chess).
 // Plain ES module, no build step. Pairs with shared/ui.css.
 
+import { startOffline } from './offline.js';
+
 // ---------- Elements ----------
 
 // h('button.btn.primary#go', { onclick, 'aria-label': 'Go' }, 'Go', icon('play'))
@@ -169,29 +171,11 @@ export function formatTime(totalSeconds) {
 
 // ---------- Offline support ----------
 
-// Registers a game's service worker. When a new version has been downloaded
-// it offers a reload instead of swapping files under a game in progress.
-export function registerServiceWorker(url = './sw.js', { scope = './', name = 'the game' } = {}) {
-  if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', async () => {
-    try {
-      const reg = await navigator.serviceWorker.register(url, { scope });
-      let accepted = false;
-      const offer = (worker) => toast(`A new version of ${name} is ready.`, {
-        action: 'Update', duration: 0,
-        onAction: () => { accepted = true; worker.postMessage({ type: 'SKIP_WAITING' }); },
-      });
-      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        w?.addEventListener('statechange', () => {
-          if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w);
-        });
-      });
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (accepted) location.reload();
-      });
-      reg.update().catch(() => {});
-    } catch { /* offline support unavailable; the game still works online */ }
+// Starts the site's service worker, which saves every game for offline play
+// (see offline.js). When a new version of this game has been downloaded it
+// offers a reload instead of swapping files under a game in progress.
+export function registerServiceWorker({ name = 'the game' } = {}) {
+  startOffline({
+    onUpdate: (apply) => toast(`A new version of ${name} is ready.`, { action: 'Update', duration: 0, onAction: apply }),
   });
 }

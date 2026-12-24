@@ -12,7 +12,7 @@ Hints use the same solver. A hint first points out any wrong squares. Then it sh
 
 1. Draw it in `tools/pictures.txt` (`#` is filled, `.` is empty). The format is explained at the top of the file.
 2. Run `npm run puzzles`. If the picture would need guessing, it is rejected. Run `node tools/check.mjs pictures.txt` to see one-square changes that would fix it.
-3. Bump `VERSION` in `sw.js`.
+3. Bump Nonogram's `version` in the site's `/sw.js`.
 
 ## Files
 

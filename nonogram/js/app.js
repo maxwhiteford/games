@@ -548,5 +548,5 @@ function showHelp() {
 
 // ---------- Start ----------
 
-registerServiceWorker('./sw.js', { name: 'Nonogram' });
+registerServiceWorker({ name: 'Nonogram' });
 route();

@@ -18,8 +18,8 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open(path, { width = 390, height = 844 } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
+async function open(path, { width = 390, height = 844, serviceWorkers = 'block' } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -159,4 +159,47 @@ test('Hangman and Drawing link back to the hub', async () => {
     assert.deepEqual(errors, [], game);
     await context.close();
   }
+});
+
+test('opening one game saves every game for offline play', async () => {
+  const { context, page, errors } = await open('/sudoku/', { serviceWorkers: 'allow' });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
+  // One cache per game, plus the hub and the shared files.
+  await page.waitForFunction(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 7, null, { timeout: 30000 });
+
+  await context.setOffline(true);
+  const checks = {
+    '/': 'a.tile',
+    '/sudoku/': 'text=Pick a level',
+    '/nonogram/': 'a.puzzle-card',
+    '/chess/': 'text=Play the computer',
+    '/hangman/': 'text=Play on my own',
+    '/drawing/': 'text=New drawing',
+  };
+  for (const [path, selector] of Object.entries(checks)) {
+    await page.goto(BASE + path);
+    await page.locator(selector).first().waitFor({ timeout: 10000 });
+  }
+  // Without its slash, a game's address still opens it offline.
+  await page.goto(BASE + '/nonogram');
+  await page.locator('a.puzzle-card').first().waitFor();
+  assert.ok(errors.every((e) => /Failed to load resource|ERR_INTERNET_DISCONNECTED|api\//.test(e)), errors.join('\n'));
+  await context.close();
+});
+
+test('the old per-game workers are removed', async () => {
+  const { context, page } = await open('/', { serviceWorkers: 'allow' });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
+  // Pretend this browser still has a game's old worker and its saved files.
+  await page.evaluate(async () => {
+    await caches.open('nonogram-2026-12-21-01');
+    await navigator.serviceWorker.register('/nonogram/sw.js', { scope: '/nonogram/' });
+  });
+  await page.reload();
+  await page.waitForFunction(async () => {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    const keys = await caches.keys();
+    return regs.length === 1 && regs[0].scope === location.origin + '/' && !keys.some((k) => k.startsWith('nonogram-'));
+  }, null, { timeout: 15000 });
+  await context.close();
 });

@@ -469,7 +469,7 @@ function showHelp() {
 
 // ---------- Start ----------
 
-registerServiceWorker('./sw.js', { name: 'Sudoku' });
+registerServiceWorker({ name: 'Sudoku' });
 render();
 if (!game) chooseLevel({ dismissible: false });
 else if (game.finished) chooseLevel({ dismissible: true });
