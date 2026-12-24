@@ -85,11 +85,13 @@ function registerServiceWorker() {
         app.updateReady = () => worker.postMessage({ type: 'SKIP_WAITING' });
         app.refresh();
       };
-      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+      // Only a worker replacing an older version of this game is an update.
+      if (reg.waiting && reg.active) offer(reg.waiting);
       reg.addEventListener('updatefound', () => {
         const w = reg.installing;
+        const replacing = !!reg.active;
         w?.addEventListener('statechange', () => {
-          if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w);
+          if (w.state === 'installed' && replacing) offer(w);
         });
       });
       let reloaded = false;
@@ -99,6 +101,9 @@ function registerServiceWorker() {
         location.reload();
       });
       reg.update().catch(() => {});
+      // Save every other game on the site for offline play too. A dynamic
+      // import, so this game never depends on the shared folder.
+      import('../../shared/offline.js').then((m) => m.saveAllGames(reg)).catch(() => {});
     } catch { /* offline support unavailable; the game still works online */ }
   });
 }

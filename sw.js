@@ -3,7 +3,7 @@
 // Bump VERSION whenever any file below changes.
 
 const GAME = 'games';
-const VERSION = '2026-12-21-01';
+const VERSION = '2026-12-24-01';
 const APP_SHELL = false; // scope "/" covers the other games: only answer for the hub
 // Chess talks to its server for ratings and friend games: never cache those.
 const BYPASS = (url) => url.pathname.startsWith('/chess/api/') || url.pathname.startsWith('/chess/ws/');
@@ -25,6 +25,7 @@ const FILES = [
   './shared/ui.css',
   './shared/ui.js',
   './shared/fonts/nunito-latin-wght-normal.woff2',
+  './shared/offline.js',
 ];
 
 importScripts('./shared/sw-core.js');

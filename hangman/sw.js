@@ -2,7 +2,7 @@
 // then served from the cache first so it works with no connection at all.
 // Bump VERSION whenever any file below changes.
 
-const VERSION = '2026-12-21-01';
+const VERSION = '2026-12-24-01';
 const CACHE = `hangman-${VERSION}`;
 
 const FILES = [
@@ -39,6 +39,7 @@ const FILES = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
+  '../shared/offline.js',
 ];
 
 self.addEventListener('install', (event) => {

@@ -3,7 +3,7 @@
 // Bump VERSION whenever any file below changes. Saved drawings are not in
 // this cache: they live in IndexedDB and are never touched by updates.
 
-const VERSION = '2026-12-20-02';
+const VERSION = '2026-12-24-01';
 const CACHE = `drawing-${VERSION}`;
 
 const FILES = [
@@ -27,6 +27,7 @@ const FILES = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
+  '../shared/offline.js',
 ];
 
 self.addEventListener('install', (event) => {
