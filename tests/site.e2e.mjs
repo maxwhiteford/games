@@ -38,6 +38,17 @@ async function hintUntilDone(page) {
   assert.ok(await hint.isDisabled(), 'puzzle finished');
 }
 
+// Waits until a check run in the page is true. Use this, not
+// page.waitForFunction, for anything async (caches, service workers):
+// waitForFunction counts a returned promise as true and returns at once.
+async function until(page, check, { timeout = 30000 } = {}) {
+  const end = Date.now() + timeout;
+  while (!(await page.evaluate(check).catch(() => false))) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for: ${check}`);
+    await page.waitForTimeout(250);
+  }
+}
+
 test('the hub links to every game, and every game loads', async () => {
   const { context, page, errors } = await open('/');
   const links = await page.locator('a.tile').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
@@ -165,7 +176,7 @@ test('opening one game saves every game for offline play', async () => {
   const { context, page, errors } = await open('/sudoku/', { serviceWorkers: 'allow' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
   // One cache per game, plus the hub and the shared files.
-  await page.waitForFunction(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 7, null, { timeout: 30000 });
+  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 7);
 
   await context.setOffline(true);
   const checks = {
@@ -187,19 +198,22 @@ test('opening one game saves every game for offline play', async () => {
   await context.close();
 });
 
-test('the old per-game workers are removed', async () => {
+test('an old per-game worker removes itself and its saved files', async () => {
   const { context, page } = await open('/', { serviceWorkers: 'allow' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
-  // Pretend this browser still has a game's old worker and its saved files.
+  // Pretend this browser still has a game's old worker and its saved files,
+  // and check the old worker is really there before it goes.
   await page.evaluate(async () => {
-    await caches.open('nonogram-2026-12-21-01');
+    await (await caches.open('nonogram-2026-12-21-01')).put('/nonogram/x', new Response('old'));
     await navigator.serviceWorker.register('/nonogram/sw.js', { scope: '/nonogram/' });
   });
-  await page.reload();
-  await page.waitForFunction(async () => {
+  assert.ok(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length === 2));
+  await until(page, async () => {
     const regs = await navigator.serviceWorker.getRegistrations();
     const keys = await caches.keys();
     return regs.length === 1 && regs[0].scope === location.origin + '/' && !keys.some((k) => k.startsWith('nonogram-'));
-  }, null, { timeout: 15000 });
+  }, { timeout: 15000 });
+  // The site's own saved games are untouched.
+  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 7);
   await context.close();
 });
