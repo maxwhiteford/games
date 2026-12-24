@@ -1,0 +1,28 @@
+# The whole games site: static games plus the chess server, as one Worker.
+name = "games"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Every game is served as static files from this folder. Files that must not be
+# public (server code, config, tests) are listed in .assetsignore.
+[assets]
+directory = "."
+binding = "ASSETS"
+
+# Chess: D1 database for ratings, game history and resumable games.
+# This is the same database the standalone Knight School Chess Worker used,
+# so players keep their ratings and history.
+[[d1_databases]]
+binding = "DB"
+database_name = "chess_db"
+database_id = "ab8e8872-0f13-4a89-88ff-08e389061fb4"
+migrations_dir = "chess/migrations"
+
+# Chess: Durable Objects host the real-time "play a friend" rooms.
+[[durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "GameRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom"]

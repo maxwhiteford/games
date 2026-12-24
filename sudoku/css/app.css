@@ -1,0 +1,148 @@
+/* Sudoku. Built on shared/ui.css. */
+
+:root {
+  --grid-major: var(--ink);
+  --grid-minor: #C9D0E0;
+  --cell: var(--surface);
+  --cell-peer: #EEF1FA;
+  --cell-same: #DDE3FB;
+  --cell-selected: #C3CDF7;
+  --cell-hint: #FFE9A8;
+  --cell-hint-unit: #FFF6D9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grid-major: #8D97BD;
+    --grid-minor: #2E3755;
+    --cell: #161C2E;
+    --cell-peer: #1E2640;
+    --cell-same: #283363;
+    --cell-selected: #34428A;
+    --cell-hint: #5A4A14;
+    --cell-hint-unit: #2E2A1A;
+  }
+}
+
+html, body { overscroll-behavior: none; }
+body.no-game .game { visibility: hidden; }
+
+/* Board size: as big as fits beside or above the controls. */
+.game {
+  --board: max(270px, min(calc(100vw - 20px), calc(100dvh - 252px - var(--safe-t) - var(--safe-b)), 560px));
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 12px 10px calc(16px + var(--safe-b));
+}
+
+.board-wrap { position: relative; width: var(--board); }
+.board {
+  width: var(--board); aspect-ratio: 1;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 2px;
+  padding: 2px; border-radius: 10px;
+  background: var(--grid-major);
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+.box { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--grid-minor); min-height: 0; }
+.box:nth-child(1) { border-top-left-radius: 8px; overflow: hidden; }
+.box:nth-child(3) { border-top-right-radius: 8px; overflow: hidden; }
+.box:nth-child(7) { border-bottom-left-radius: 8px; overflow: hidden; }
+.box:nth-child(9) { border-bottom-right-radius: 8px; overflow: hidden; }
+
+.cell {
+  position: relative; display: grid; place-items: center;
+  min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  background: var(--cell); color: var(--accent-text);
+  overflow: hidden;
+  font-size: calc(var(--board) * 0.06); font-weight: 650; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cell:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.cell.given { color: var(--ink); font-weight: 800; }
+.cell.peer { background: var(--cell-peer); }
+.cell.same { background: var(--cell-same); }
+.cell.selected { background: var(--cell-selected); }
+.cell.clash, .cell.wrong { color: var(--bad); }
+.cell.clash-given { background: var(--bad-soft); }
+.cell.wrong::after {
+  content: ''; position: absolute; left: 22%; right: 22%; bottom: 14%;
+  height: 2px; border-radius: 1px; background: var(--bad);
+}
+.cell.hint-unit { background: var(--cell-hint-unit); }
+.cell.hint-cell { background: var(--cell-hint); box-shadow: inset 0 0 0 2px var(--warn); }
+.cell.nudge { animation: nudge .25s; }
+@keyframes nudge { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+
+.notes {
+  position: absolute; inset: 1px;
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  place-items: center;
+  font-size: calc(var(--board) * 0.025); font-weight: 750; color: var(--ink-2);
+}
+.notes span { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 3px; }
+.notes .match { background: var(--accent); color: var(--accent-ink); }
+.notes .x { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 2px; }
+
+/* Paused: hide the numbers so the clock can't be beaten by peeking. */
+.board.is-paused .cell { color: transparent !important; background: var(--cell) !important; }
+.board.is-paused .cell > * { visibility: hidden; }
+.paused {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  font-size: 20px; font-weight: 800;
+}
+
+/* A small wave across the board when it is solved. */
+.board.solved .cell { animation: wave .6s ease-out both; animation-delay: calc((var(--r) + var(--c)) * 40ms); }
+@keyframes wave { 40% { background: var(--accent-soft); transform: scale(.9); } }
+
+/* ---------- Controls ---------- */
+
+.controls { width: var(--board); display: flex; flex-direction: column; gap: 10px; }
+.toolbar { justify-content: space-around; }
+.tool .pip { right: 2px; }
+
+.pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.key {
+  height: 58px; min-width: 0; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--accent-text);
+  box-shadow: 0 1px 0 var(--border);
+  cursor: pointer; touch-action: manipulation;
+}
+.key:hover { background: var(--surface-2); }
+.key:active { transform: translateY(1px); }
+.key .kd { font-size: 25px; font-weight: 700; line-height: 1; }
+.key .kc { font-size: 10.5px; font-weight: 800; color: var(--ink-3); min-height: 12px; line-height: 12px; }
+.key.current { border-color: var(--accent); }
+.key.done { opacity: .35; }
+.pad.notes-mode .key .kd { font-size: 17px; font-weight: 750; color: var(--ink-2); }
+.pad.notes-mode .key { background: var(--surface-2); border-style: dashed; }
+
+/* ---------- Sheets ---------- */
+
+.level-opt { height: auto !important; padding: 12px 14px !important; justify-content: flex-start !important; text-align: left; white-space: normal !important; }
+.lo { display: flex; flex-direction: column; gap: 3px; width: 100%; }
+.lo-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15.5px; }
+.lo-blurb { font-weight: 500; color: var(--ink-2); font-size: 13.5px; line-height: 1.35; }
+
+.stat-list { display: flex; flex-direction: column; gap: 14px; }
+.stat-row h3 { font-size: 14px; margin-bottom: 6px; }
+.done p { margin-top: 12px; }
+
+/* ---------- Wide screens: controls beside the board ---------- */
+
+@media (min-width: 820px) and (min-height: 560px) {
+  .game {
+    --board: min(calc(100dvh - 104px - var(--safe-t)), 620px, calc(100vw - 380px));
+    flex-direction: row; justify-content: center; align-items: flex-start; gap: 28px;
+    padding-top: 24px;
+  }
+  .controls { width: 300px; gap: 14px; }
+  .pad { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .key { height: 76px; border-radius: 12px; }
+  .key .kd { font-size: 30px; }
+  .pad.notes-mode .key .kd { font-size: 20px; }
+  .toolbar { justify-content: space-between; }
+  .tool { flex: 1; }
+}

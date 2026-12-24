@@ -1,0 +1,162 @@
+// End-to-end checks for the whole site, run in a real browser against
+// `npm run dev` (or any deployed copy).
+//
+//   npm run dev                  # in one terminal
+//   npm run test:e2e             # in another
+//
+// BASE_URL picks another server, e.g. BASE_URL=https://games.example.com.
+// Needs Playwright with Chromium (npx playwright install chromium).
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const BASE = (process.env.BASE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+async function open(path, { width = 390, height = 844 } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(BASE + path, { waitUntil: 'networkidle' });
+  return { context, page, errors };
+}
+
+// Take hints until the puzzle is finished (the Hint button turns off).
+async function hintUntilDone(page) {
+  const hint = page.getByRole('button', { name: 'Hint' });
+  for (let i = 0; i < 300 && !(await hint.isDisabled()); i++) {
+    await hint.click();
+    await page.locator('.hint-actions .btn.primary').click();
+  }
+  assert.ok(await hint.isDisabled(), 'puzzle finished');
+}
+
+test('the hub links to every game, and every game loads', async () => {
+  const { context, page, errors } = await open('/');
+  const links = await page.locator('a.tile').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  assert.deepEqual(links, ['./sudoku/', './nonogram/', './chess/', './hangman/', './drawing/']);
+  for (const href of links) {
+    const res = await page.goto(new URL(href, BASE + '/').href, { waitUntil: 'networkidle' });
+    assert.equal(res.status(), 200, href);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('server files are not served as assets', async () => {
+  const { context, page } = await open('/');
+  for (const path of ['/worker.js', '/wrangler.toml', '/package.json', '/chess/server/index.js', '/chess/migrations/0001_init.sql', '/tests/site.e2e.mjs']) {
+    const res = await page.request.get(BASE + path);
+    assert.equal(res.status(), 404, path);
+  }
+  await context.close();
+});
+
+test('Sudoku: pick a level and solve it with hints', async () => {
+  const { context, page, errors } = await open('/sudoku/');
+  await page.getByRole('button', { name: /^Easy/ }).click();
+  await page.locator('.cell.given').first().waitFor();
+  const before = await page.locator('.cell.given').count();
+  assert.ok(before >= 36, `easy puzzles have at least 36 givens, got ${before}`);
+
+  // A wrong number is the first thing a hint points out.
+  const empty = page.locator('.cell:not(.given)').first();
+  await empty.click();
+  for (let d = 1; d <= 9; d++) {
+    await page.getByRole('button', { name: String(d), exact: true }).click();
+    await page.getByRole('button', { name: 'Hint' }).click();
+    const head = await page.locator('.hint-panel b').first().textContent();
+    if (head === 'Check these') { await page.locator('.hint-actions .btn.primary').click(); break; }
+    await page.getByRole('button', { name: 'Close hint' }).click();
+    await empty.click();
+  }
+
+  await hintUntilDone(page);
+  await page.getByRole('heading', { name: 'Solved!' }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Nonogram: paint a square, then finish a puzzle with hints', async () => {
+  const { context, page, errors } = await open('/nonogram/');
+  assert.ok(await page.locator('a.puzzle-card').count() >= 30);
+  await page.locator('a.puzzle-card').first().click();
+
+  const cell = page.locator('.board .cell').first();
+  await cell.click();
+  assert.match(await cell.getAttribute('aria-label'), /filled/);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.match(await cell.getAttribute('aria-label'), /empty/);
+
+  await hintUntilDone(page);
+  await page.getByRole('heading', { name: /^It’s a/ }).waitFor();
+  await page.getByRole('button', { name: 'All puzzles' }).click();
+  await page.locator('a.puzzle-card.is-solved').first().waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Chess: play the computer, and it answers', async () => {
+  const { context, page, errors } = await open('/chess/');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: /Play the computer/ }).click();
+  await page.getByRole('button', { name: /White/ }).click();
+  await page.click('[data-sq="e2"]');
+  await page.click('[data-sq="e4"]');
+  const answered = () => page.waitForFunction(() => document.querySelectorAll('.moves .mv')[1]?.textContent, null, { timeout: 15000 });
+  await answered();
+
+  // Leaving and coming back resumes the same game.
+  await page.goto(BASE + '/chess/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await answered();
+
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  await page.getByRole('heading', { name: /lost|resigned/i }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Chess: two friends play each other live', async () => {
+  const a = await open('/chess/');
+  await a.page.getByRole('button', { name: 'Save' }).click();
+  await a.page.getByRole('button', { name: /Play a friend/ }).click();
+  await a.page.waitForURL(/#play\//);
+  const link = a.page.url();
+
+  const b = await open('/chess/');
+  await b.page.getByRole('button', { name: 'Save' }).click();
+  await b.page.goto(link);
+
+  // The game's creator plays White.
+  await a.page.locator('.seat .turn', { hasText: 'Your move' }).waitFor({ timeout: 10000 });
+  await a.page.click('[data-sq="d2"]');
+  await a.page.click('[data-sq="d4"]');
+  await b.page.locator('.moves .mv', { hasText: 'd4' }).waitFor({ timeout: 10000 });
+  await b.page.click('[data-sq="d7"]');
+  await b.page.click('[data-sq="d5"]');
+  await a.page.locator('.moves .mv', { hasText: 'd5' }).waitFor({ timeout: 10000 });
+
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('Hangman and Drawing link back to the hub', async () => {
+  for (const game of ['hangman', 'drawing']) {
+    const { context, page, errors } = await open(`/${game}/`);
+    await page.getByRole('link', { name: 'Back to all games' }).click();
+    await page.waitForURL(BASE + '/');
+    assert.deepEqual(errors, [], game);
+    await context.close();
+  }
+});
