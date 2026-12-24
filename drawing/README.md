@@ -13,7 +13,7 @@ There are no accounts. Everything is saved in the browser on this device, and th
 - `js/model.js` has undo/redo, sizing and placing the canvas, and dates in words. These are pure functions with no screen code.
 - `js/store.js` saves drawings in IndexedDB (database `drawing`). The `drawings` store keeps each drawing's details and a small thumbnail. The `images` store keeps the full picture as a PNG. The chosen tool, colour and size go in `localStorage` under `drawing.v1.`.
 - `js/screens/` has Home, the drawing screen (with its tool and colour pickers) and the slide-up options panel. `js/app.js` switches between screens and handles the back button.
-- `sw.js` saves every file for offline play. Its caches are named `drawing-…`. Saved drawings are not in the cache, so updates never touch them.
+- Offline play comes from the site's one service worker, `/sw.js`, which saves every game. Drawing's files are listed under `drawing` there, and saved in caches named `site-drawing-…`. `../shared/offline.js` starts it. Saved drawings are not in the cache, so updates never touch them.
 
 A new drawing is the shape of the screen it is started on, with the long side 1600 pixels (a 390×844 phone gives 739×1600).
 It keeps that shape. Opened on a screen of much the same shape, it fills the screen. Opened on a different shape, or with the device turned the other way, it is shown whole with a frame round it.
@@ -23,8 +23,8 @@ A new drawing is only kept once something has been drawn on it.
 
 ## Changing a file
 
-Bump `VERSION` in `sw.js` every time any file changes. Players then see "A new version of Drawing is ready" on Home.
-If a new file is added, list it in `FILES` in `sw.js` too.
+Bump Drawing's `version` in the site's `/sw.js` every time any file changes. Players then see "A new version of Drawing is ready" on Home.
+If a new file is added, list it under `drawing` in `/sw.js` too. The site's `npm test` checks that the list is complete.
 
 ## Tests
 

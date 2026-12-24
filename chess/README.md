@@ -17,7 +17,7 @@ Chess for ages 10 and up, at `/chess/` on the games site. It used to be the sepa
 | `server/index.js` | The API under `/chess/api/`, called from the site's `worker.js`. |
 | `server/game-room.js` | The `GameRoom` Durable Object. It holds each game with a friend, checks every move and relays it over a WebSocket at `/chess/ws/<room>`. |
 | `migrations/` | The D1 database schema (`chess_db`). |
-| `sw.js` | Keeps the app's files for offline play. Bump `VERSION` when any file changes. |
+| (offline) | The site's one service worker, `/sw.js`, saves Chess with every other game. Bump Chess's `version` there when any file changes. |
 
 `server/` and `migrations/` are never served to browsers (see the site's `.assetsignore`).
 

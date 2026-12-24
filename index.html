@@ -79,14 +79,14 @@
     </section>
 
     <footer class="hub-foot faint">
-      <p>Add this site to your home screen to play offline. Each game works without internet once you have opened it.
+      <p>Every game works without internet once this site has loaded. Add it to your home screen to open it like an app.
       Chess needs internet for ratings and games with friends, but you can always play the computer.</p>
     </footer>
   </main>
 
   <script type="module">
     import { registerServiceWorker } from './shared/ui.js';
-    registerServiceWorker('./sw.js', { scope: './', name: 'Games' });
+    registerServiceWorker({ name: 'Games' });
   </script>
 </body>
 </html>

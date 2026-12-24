@@ -1,5 +1,6 @@
 // Start-up, switching screens, the back button and offline updates.
 
+import { startOffline } from '../../shared/offline.js';
 import { openStore, loadTools, saveTools } from './store.js';
 import { openSheet } from './ui.js';
 import { home } from './screens/home.js';
@@ -77,34 +78,12 @@ window.addEventListener('popstate', () => {
 // ----- Offline support and updates -----
 
 function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', async () => {
-    try {
-      const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      const offer = (worker) => {
-        app.updateReady = () => worker.postMessage({ type: 'SKIP_WAITING' });
-        app.refresh();
-      };
-      // Only a worker replacing an older version of this game is an update.
-      if (reg.waiting && reg.active) offer(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        const replacing = !!reg.active;
-        w?.addEventListener('statechange', () => {
-          if (w.state === 'installed' && replacing) offer(w);
-        });
-      });
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloaded || !app.updateReady) return;
-        reloaded = true;
-        location.reload();
-      });
-      reg.update().catch(() => {});
-      // Save every other game on the site for offline play too. A dynamic
-      // import, so this game never depends on the shared folder.
-      import('../../shared/offline.js').then((m) => m.saveAllGames(reg)).catch(() => {});
-    } catch { /* offline support unavailable; the game still works online */ }
+  // The site's one service worker saves every game, this one included.
+  startOffline({
+    onUpdate: (apply) => {
+      app.updateReady = apply;
+      app.refresh();
+    },
   });
 }
 

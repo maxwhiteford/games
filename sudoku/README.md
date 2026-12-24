@@ -20,7 +20,7 @@ Hints first point out any wrong numbers. Then they explain the next step a perso
 
 - `js/game.js` holds the rules of play: moves, notes, undo and redo, hints and saving. It is pure functions, with no screen code.
 - `js/app.js` is the screen: the board, number pad, menus and keyboard controls.
-- `sw.js` keeps every file for offline play. Bump `VERSION` when any file changes.
+- Offline play comes from the site's one service worker, `/sw.js`. Bump Sudoku's `version` there when any file changes.
 
 ## Commands
 

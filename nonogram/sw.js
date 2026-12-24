@@ -1,26 +1,18 @@
-// Nonogram offline support: see shared/sw-core.js.
-// Bump VERSION whenever any file below changes. If you add a file, list it.
+// Retired. The whole site now has one service worker, /sw.js, which saves
+// every game. This file stays so that browsers still running this game's old
+// worker replace it with this one, which removes itself and its saved files.
+// It can be deleted once nobody is likely to have opened the old version
+// (it was live from December 2026).
 
-const GAME = 'nonogram';
-const VERSION = '2026-12-24-01';
+self.addEventListener('install', () => self.skipWaiting());
 
-const FILES = [
-  './', // the page itself; not './index.html', which the host redirects to './'
-  './manifest.webmanifest',
-  './css/app.css',
-  './js/app.js',
-  './js/game.js',
-  './js/puzzles.js',
-  './js/solver.js',
-  './icons/favicon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png',
-  '../shared/ui.css',
-  '../shared/ui.js',
-  '../shared/fonts/nunito-latin-wght-normal.woff2',
-  '../shared/offline.js',
-];
-
-importScripts('../shared/sw-core.js');
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith('nonogram-')).map((k) => caches.delete(k)));
+    await self.registration.unregister();
+    // Reopen this game's pages, now through the site's worker or the network.
+    const pages = await self.clients.matchAll({ type: 'window' });
+    for (const page of pages) page.navigate(page.url).catch(() => {});
+  })());
+});

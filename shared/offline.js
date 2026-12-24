@@ -1,51 +1,78 @@
-// Saves every game on the site for offline play, whichever one is opened first.
+// Starts the site's one service worker (/sw.js), which saves every game for
+// offline play. Every game's page calls this, the kids' games included.
 //
-// Each game keeps its own service worker in its own folder (see sw-core.js),
-// and a page normally only registers its own. Once a page's own worker is
-// running, this registers all the others too. Each one then downloads its
-// game's files in the background, so every game opens with no connection.
+//   startOffline({ onUpdate: (apply) => … })
 //
-// Registering a worker that is already installed just checks it for updates,
-// so this also keeps every game up to date. A game with no page open switches
-// to its new version straight away; an open game offers its usual "Update".
-//
-// Hangman and Drawing load this with a dynamic import, so they never depend
-// on it: if it cannot load, they still work and save themselves.
-
-// Every game's folder, relative to the site root. The hub is ''.
-export const GAMES = ['', 'sudoku/', 'nonogram/', 'chess/', 'hangman/', 'drawing/'];
+// onUpdate is called when a new version of this page's game has been
+// downloaded. Show the player an "Update" button that calls apply(): the page
+// then reloads with the new version. A new version of a game that isn't open
+// switches over by itself, with nothing to ask.
 
 const ROOT = new URL('../', import.meta.url);
 
-let started = false;
+// Each game used to have its own worker. Their caches had these prefixes.
+const OLD_CACHES = /^(sudoku|nonogram|chess|hangman|drawing)-/;
 
-// ownReg: the page's own registration. The others wait until it is active, so
-// the game in front of the player gets the connection first.
-export async function saveAllGames(ownReg) {
-  if (started || !('serviceWorker' in navigator)) return;
-  started = true;
-  if (ownReg) await whenActive(ownReg);
-  for (const dir of GAMES) {
-    const scope = new URL(dir, ROOT).href;
-    if (ownReg && ownReg.scope === scope) continue;
+export function startOffline({ onUpdate } = {}) {
+  if (!('serviceWorker' in navigator)) return;
+  const start = async () => {
     try {
-      const reg = await navigator.serviceWorker.register(new URL('sw.js', scope).href, { scope });
-      // One at a time: wait for this game to finish saving before the next.
+      const reg = await navigator.serviceWorker.register(new URL('sw.js', ROOT).href, { scope: ROOT.href });
+      let accepted = false;
+      const offer = async (worker) => {
+        if (!(await affectsThisPage(worker))) return;
+        onUpdate?.(() => { accepted = true; worker.postMessage({ type: 'SKIP_WAITING' }); });
+      };
+      // Only a worker replacing an older version is an update.
+      if (reg.waiting && reg.active) offer(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        const replacing = !!reg.active;
+        w?.addEventListener('statechange', () => {
+          if (w.state === 'installed' && replacing) offer(w);
+        });
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (accepted) location.reload();
+      });
+      reg.update().catch(() => {});
       await whenActive(reg);
-    } catch { /* offline or blocked: try again next time a page opens */ }
-  }
+      await removeOldWorkers(reg);
+    } catch { /* offline support unavailable; the game still works online */ }
+  };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
 }
 
-// Resolves once a registration has a running worker; rejects if its download
-// fails.
-export function whenActive(reg) {
-  if (reg.active) return Promise.resolve(reg);
+// Asks a new worker whether it changes this page's game. If it can't say,
+// assume it does: an unneeded "Update" is better than a missing one.
+function affectsThisPage(worker) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(true), 3000);
+    channel.port1.onmessage = (e) => { clearTimeout(timer); resolve(e.data !== false); };
+    worker.postMessage({ type: 'AFFECTS', url: location.href }, [channel.port2]);
+  });
+}
+
+function whenActive(reg) {
+  if (reg.active) return Promise.resolve();
   const w = reg.installing || reg.waiting;
-  if (!w) return Promise.resolve(reg);
   return new Promise((resolve, reject) => {
-    w.addEventListener('statechange', () => {
-      if (w.state === 'activated') resolve(reg);
+    w?.addEventListener('statechange', () => {
+      if (w.state === 'activated') resolve();
       else if (w.state === 'redundant') reject(new Error('install failed'));
     });
   });
+}
+
+// Once the site's worker has saved everything, the games' old workers and
+// their caches are no longer needed.
+async function removeOldWorkers(reg) {
+  for (const other of await navigator.serviceWorker.getRegistrations()) {
+    if (other.scope !== reg.scope) await other.unregister();
+  }
+  for (const key of await caches.keys()) {
+    if (OLD_CACHES.test(key)) await caches.delete(key);
+  }
 }

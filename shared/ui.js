@@ -1,7 +1,7 @@
 // Shared helpers for the ages 10+ games (the hub, Sudoku, Nonogram, Chess).
 // Plain ES module, no build step. Pairs with shared/ui.css.
 
-import { saveAllGames } from './offline.js';
+import { startOffline } from './offline.js';
 
 // ---------- Elements ----------
 
@@ -171,35 +171,11 @@ export function formatTime(totalSeconds) {
 
 // ---------- Offline support ----------
 
-// Registers a game's service worker, then every other game's (see
-// offline.js). When a new version of this game has been downloaded it offers
-// a reload instead of swapping files under a game in progress.
-export function registerServiceWorker(url = './sw.js', { scope = './', name = 'the game' } = {}) {
-  if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', async () => {
-    try {
-      const reg = await navigator.serviceWorker.register(url, { scope });
-      let accepted = false;
-      const offer = (worker) => toast(`A new version of ${name} is ready.`, {
-        action: 'Update', duration: 0,
-        onAction: () => { accepted = true; worker.postMessage({ type: 'SKIP_WAITING' }); },
-      });
-      // Only a worker replacing an older version of this game is an update.
-      // (The page may be run by another game's worker, such as the hub's,
-      // while this game saves itself for the first time.)
-      if (reg.waiting && reg.active) offer(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        const replacing = !!reg.active;
-        w?.addEventListener('statechange', () => {
-          if (w.state === 'installed' && replacing) offer(w);
-        });
-      });
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (accepted) location.reload();
-      });
-      reg.update().catch(() => {});
-      saveAllGames(reg).catch(() => {});
-    } catch { /* offline support unavailable; the game still works online */ }
+// Starts the site's service worker, which saves every game for offline play
+// (see offline.js). When a new version of this game has been downloaded it
+// offers a reload instead of swapping files under a game in progress.
+export function registerServiceWorker({ name = 'the game' } = {}) {
+  startOffline({
+    onUpdate: (apply) => toast(`A new version of ${name} is ready.`, { action: 'Update', duration: 0, onAction: apply }),
   });
 }

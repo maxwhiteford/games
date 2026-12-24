@@ -10,7 +10,7 @@ A small set of browser games, served from one Cloudflare Worker.
 | Hangman | `hangman/` | 4 to 9 | this device |
 | Drawing | `drawing/` | 4 to 9 | this device |
 
-The home page (`index.html`) lists them in two groups. Every game is a separate app you can add to a home screen. Every game works offline once it has loaded, except Chess against a friend.
+The home page (`index.html`) lists them in two groups. Every game is a separate app you can add to a home screen. Opening any page saves every game, so they all then work offline (apart from Chess against a friend, and Chess ratings).
 
 ## Two styles
 
@@ -43,9 +43,16 @@ There is no build step anywhere. Every file in the repository is served as it is
 
 ## Changing a game
 
-Each game's `sw.js` keeps its files for offline play. When you change a file, bump `VERSION` in that game's `sw.js`. Players then get an "update" message. If you add a file, list it in `FILES`.
+One service worker, `sw.js` at the root, saves every game for offline play. It's started by `shared/offline.js`, which every game's page loads. Opening any page saves the whole site, so every game then works with no connection.
 
-A change to `shared/` affects the home page, Sudoku, Nonogram and Chess, so bump `VERSION` in all four `sw.js` files.
+`sw.js` has a list of files and a `version` for each game, and saves each game in its own cache. When you change a file, bump that game's `version` in `sw.js`. If you add a file, add it to that game's list: `npm test` fails if a file is missing. Only the changed game downloads again.
+
+- **If that game is open,** it shows an "update" message and reloads when the player agrees.
+- **If it isn't open,** the update happens by itself.
+
+A change to `shared/` counts as a change to every game.
+
+The `sw.js` files inside each game's folder are retired. They used to be each game's own worker. Now each one just removes itself from browsers that still have it. They can be deleted once nobody is likely to have the old version.
 
 ## Deploying
 

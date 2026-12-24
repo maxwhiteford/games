@@ -9,12 +9,12 @@ There are no accounts. Everything is saved in the browser on this device, and th
 - `js/engine.js`, `js/modes.js`, `js/stats.js` and `js/words.js` hold the rules. They are pure functions with no screen code.
 - `js/store.js` saves to `localStorage`. Every key starts with `hangman.v1.`.
 - `js/screens/` has one file per group of screens. `js/app.js` switches between screens and runs pass-and-play.
-- `sw.js` saves every file for offline play. Its caches are named `hangman-…`.
+- Offline play comes from the site's one service worker, `/sw.js`, which saves every game. Hangman's files are listed under `hangman` there, and saved in caches named `site-hangman-…`. `../shared/offline.js` starts it.
 
 ## Changing a file
 
-Bump `VERSION` in `sw.js` every time any file changes. Players then see "A new version of the game is ready" on the home screen.
-If a new file is added, list it in `FILES` in `sw.js` too.
+Bump Hangman's `version` in the site's `/sw.js` every time any file changes. Players then see "A new version of the game is ready" on the home screen.
+If a new file is added, list it under `hangman` in `/sw.js` too. The site's `npm test` checks that the list is complete.
 
 ## Tests
 
