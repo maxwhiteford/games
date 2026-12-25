@@ -203,11 +203,11 @@ test('an old per-game worker removes itself and its saved files', async () => {
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
   // Pretend this browser still has a game's old worker and its saved files,
   // and check the old worker is really there before it goes.
-  await page.evaluate(async () => {
+  const scope = await page.evaluate(async () => {
     await (await caches.open('nonogram-2026-12-21-01')).put('/nonogram/x', new Response('old'));
-    await navigator.serviceWorker.register('/nonogram/sw.js', { scope: '/nonogram/' });
+    return (await navigator.serviceWorker.register('/nonogram/sw.js', { scope: '/nonogram/' })).scope;
   });
-  assert.ok(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length === 2));
+  assert.equal(scope, BASE + '/nonogram/');
   await until(page, async () => {
     const regs = await navigator.serviceWorker.getRegistrations();
     const keys = await caches.keys();
@@ -215,5 +215,27 @@ test('an old per-game worker removes itself and its saved files', async () => {
   }, { timeout: 15000 });
   // The site's own saved games are untouched.
   assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 7);
+  await context.close();
+});
+
+test('every page installs the same app, "Games"', async () => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  for (const path of ['/', '/sudoku/', '/nonogram/', '/chess/', '/hangman/', '/drawing/']) {
+    const page = await context.newPage();
+    await page.goto(BASE + path, { waitUntil: 'networkidle' });
+    const cdp = await context.newCDPSession(page);
+    const { url, errors, parsed } = await cdp.send('Page.getAppManifest');
+    assert.equal(url, BASE + '/manifest.webmanifest', `${path} links the site's manifest`);
+    assert.deepEqual(errors, [], path);
+    const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+    assert.deepEqual(installabilityErrors, [], `${path} is installable`);
+    if (path === '/') {
+      const manifest = JSON.parse((await page.request.get(url).then((r) => r.text())));
+      assert.equal(manifest.name, 'Games');
+      assert.deepEqual(manifest.shortcuts.map((s) => s.url), ['./sudoku/', './nonogram/', './chess/', './hangman/', './drawing/']);
+      for (const s of manifest.shortcuts) assert.equal((await page.request.get(new URL(s.icons[0].src, url).href)).status(), 200, s.name);
+    }
+    await page.close();
+  }
   await context.close();
 });

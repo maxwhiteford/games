@@ -19,9 +19,6 @@
 /hangman/sw.js
   Cache-Control: no-store
 
-/hangman/manifest.webmanifest
-  Cache-Control: no-store
-
 /drawing/
   Cache-Control: no-store
 
@@ -29,9 +26,6 @@
   Cache-Control: no-store
 
 /drawing/sw.js
-  Cache-Control: no-store
-
-/drawing/manifest.webmanifest
   Cache-Control: no-store
 
 /sudoku/
@@ -43,9 +37,6 @@
 /sudoku/sw.js
   Cache-Control: no-store
 
-/sudoku/manifest.webmanifest
-  Cache-Control: no-store
-
 /nonogram/
   Cache-Control: no-store
 
@@ -53,9 +44,6 @@
   Cache-Control: no-store
 
 /nonogram/sw.js
-  Cache-Control: no-store
-
-/nonogram/manifest.webmanifest
   Cache-Control: no-store
 
 /chess/
