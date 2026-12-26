@@ -1,37 +1,66 @@
 // Backgammon's server side: ratings, history and the leaderboard (in D1),
 // and live games with a friend (one Durable Object per game, see room.js).
+//
+// As in Chess, only a household's own users change ratings or keep games on
+// the server (account/server). Everyone else plays as a guest.
 // The site's Worker (worker.js) calls this for /backgammon/api/… and
 // /backgammon/ws/… requests.
 
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { ensurePlayer, ensureSchema, getPlayer, recordFor } from './db.js';
+import { actingAs, getSession, ensureSchema as ensureAccounts } from '../../account/server/index.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 const KINDS = new Set(['single', 'gammon', 'backgammon', 'drop', 'resign']);
-const cleanName = (n) => (typeof n === 'string' ? n.trim().slice(0, 24) : '') || null;
+const forbidden = () => json({ error: 'Sign in to the household this player belongs to.' }, 403);
 const isId = (id) => typeof id === 'string' && /^[\w-]{8,64}$/.test(id);
 
 async function handleApi(request, env, path) {
   await ensureSchema(env);
+  await ensureAccounts(env);
 
-  // Create or fetch a player. `name` is only sent when they rename themselves.
+  // A household user's backgammon rating and record. Guests have none here.
   if (path === '/player' && request.method === 'POST') {
     const b = await request.json();
     if (!isId(b.id)) return json({ error: 'bad id' }, 400);
-    return json({ player: await ensurePlayer(env, b.id, cleanName(b.name)) });
+    const w = await actingAs(request, env, b.id);
+    if (w.status === 'forbidden') return forbidden();
+    return json({ player: w.status === 'member' ? await ensurePlayer(env, b.id) : null, guest: w.status === 'guest' });
   }
 
+  // Household users who have played, by name only. ?household=1 lists the
+  // signed-in household's users instead.
   if (path === '/leaderboard' && request.method === 'GET') {
+    if (new URL(request.url).searchParams.get('household')) {
+      const session = await getSession(request, env);
+      if (!session) return json({ leaderboard: [] });
+      const { results } = await env.DB.prepare(
+        `SELECT p.id, p.display_name, COALESCE(r.rating, 800) AS rating, COALESCE(r.games_played, 0) AS games_played,
+           COALESCE(r.wins, 0) AS wins, COALESCE(r.losses, 0) AS losses
+         FROM players p LEFT JOIN bg_ratings r ON r.player_id = p.id
+         WHERE p.household_id = ? AND p.deleted_at IS NULL ORDER BY rating DESC`
+      ).bind(session.household.id).all();
+      return json({ leaderboard: results });
+    }
     const { results } = await env.DB.prepare(
       `SELECT p.id, p.display_name, r.rating, r.games_played, r.wins, r.losses
        FROM bg_ratings r JOIN players p ON p.id = r.player_id
-       WHERE r.games_played > 0 ORDER BY r.rating DESC LIMIT 25`
+       WHERE r.games_played > 0 AND p.household_id IS NOT NULL AND p.deleted_at IS NULL
+       ORDER BY r.rating DESC LIMIT 25`
     ).all();
     return json({ leaderboard: results });
   }
 
+  // A player's games: only for the player's own household.
+  let m = path.match(/^\/games\/(?:active\/)?([\w-]+)$/);
+  if (m && request.method === 'GET') {
+    const w = await actingAs(request, env, m[1]);
+    if (w.status === 'forbidden') return forbidden();
+    if (w.status === 'guest') return json({ games: [] });
+  }
+
   // Games with friends still in progress, to rejoin from the home screen.
-  let m = path.match(/^\/games\/active\/([\w-]+)$/);
+  m = path.match(/^\/games\/active\/([\w-]+)$/);
   if (m && request.method === 'GET') {
     const { results } = await env.DB.prepare(
       `SELECT id, p0_id, p1_id, p0_name, p1_name, turns, updated_at FROM bg_games
@@ -56,7 +85,10 @@ async function handleApi(request, env, path) {
   if (path === '/game/ai/finish' && request.method === 'POST') {
     const b = await request.json(); // { gameId, playerId, playerName?, playerSide, won, points, kind, cube, turns, level }
     if (!isId(b.gameId) || !isId(b.playerId)) return json({ error: 'bad id' }, 400);
-    const player = await ensurePlayer(env, b.playerId, null);
+    const w = await actingAs(request, env, b.playerId);
+    if (w.status === 'forbidden') return forbidden();
+    if (w.status === 'guest') return json({ player: null, guest: true });
+    const player = await ensurePlayer(env, b.playerId);
     const won = !!b.won;
     const points = Math.min(192, Math.max(1, Math.floor(Number(b.points)) || 1));
     const kind = KINDS.has(b.kind) ? b.kind : 'single';
@@ -81,11 +113,9 @@ async function handleApi(request, env, path) {
     return json({ player: await getPlayer(env, player.id) });
   }
 
-  // A new game with a friend. Returns the id used in the link.
+  // A new game with a friend. Returns the id used in the link. Anyone can,
+  // guests included: who is playing is checked when they join.
   if (path === '/room' && request.method === 'POST') {
-    const b = await request.json();
-    if (!isId(b.playerId)) return json({ error: 'bad id' }, 400);
-    await ensurePlayer(env, b.playerId, null);
     return json({ roomId: crypto.randomUUID().slice(0, 8) });
   }
 

@@ -13,6 +13,11 @@ wrangler.toml
 worker.js
 README.md
 
+# Household accounts: server code, and the password reset script
+account/server
+account/README.md
+scripts
+
 # Chess server code and database schema
 chess/server
 chess/migrations

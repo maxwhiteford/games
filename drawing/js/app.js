@@ -2,6 +2,10 @@
 
 import { startOffline } from '../../shared/offline.js';
 import { openStore, loadTools, saveTools } from './store.js';
+import { drawingsDb, userLocalStorage, currentUser } from '../../account/household.js';
+
+// Each player in the household has their own drawings and tools.
+const mine = userLocalStorage();
 import { openSheet } from './ui.js';
 import { home } from './screens/home.js';
 import { draw } from './screens/draw.js';
@@ -14,12 +18,13 @@ let askedToKeep = false;
 
 export const app = {
   store: null,
-  tools: loadTools(),
+  tools: loadTools(mine),
+  player: currentUser().name,
   updateReady: null,
 
   saveTools(tools) {
     app.tools = tools;
-    saveTools(tools);
+    saveTools(tools, mine);
   },
 
   /** Show a screen. The one being left finishes saving first. */
@@ -91,5 +96,5 @@ function registerServiceWorker() {
 
 trapBack();
 registerServiceWorker();
-app.store = await openStore();
+app.store = await openStore(drawingsDb());
 app.go('home');

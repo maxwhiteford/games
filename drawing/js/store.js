@@ -17,19 +17,19 @@ export function newId() {
 }
 
 /** Opens the saved drawings. If IndexedDB is blocked, drawings are kept in memory only. */
-export async function openStore() {
+export async function openStore(name = DB_NAME) {
   try {
-    const db = await openDb();
+    const db = await openDb(name);
     return idbStore(db);
   } catch {
     return memoryStore();
   }
 }
 
-function openDb() {
+function openDb(name) {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('no IndexedDB'));
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(name, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('drawings')) db.createObjectStore('drawings', { keyPath: 'id' });

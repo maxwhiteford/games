@@ -1,13 +1,11 @@
 // Backgammon's tables in the site's D1 database (shared with Chess).
 //
-// Players are the same as Chess's (the `players` table: one anonymous id per
-// device and one name), so a name chosen in either game shows in both.
-// Ratings are separate: being good at chess says little about backgammon.
+// Players are the same as Chess's: the users of household accounts (the
+// `players` table, see account/server). Ratings are separate: being good at
+// chess says little about backgammon.
 //
 // The tables are created on first use, so a deploy needs no extra step.
 // chess/migrations/0004_backgammon.sql holds the same SQL for the record.
-
-import { randomName } from '../js/names.js';
 
 export const DEFAULT_RATING = 800;
 
@@ -55,21 +53,12 @@ export function ensureSchema(env) {
   return ready;
 }
 
-// Makes sure the player exists. The name is only changed when `name` is
-// given (when they rename themselves), so Chess and Backgammon never fight
-// over it.
-export async function ensurePlayer(env, id, name) {
+// A household user's backgammon record, starting one if they have none.
+// Only call this for a player the request may act for (see actingAs).
+export async function ensurePlayer(env, id) {
   await ensureSchema(env);
-  const t = Date.now();
-  let row = await env.DB.prepare('SELECT id, display_name FROM players WHERE id = ?').bind(id).first();
-  if (!row) {
-    await env.DB.prepare('INSERT INTO players (id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)')
-      .bind(id, name || randomName(), t, t).run();
-  } else if (name && name !== row.display_name) {
-    await env.DB.prepare('UPDATE players SET display_name = ?, updated_at = ? WHERE id = ?').bind(name, t, id).run();
-  }
   await env.DB.prepare('INSERT OR IGNORE INTO bg_ratings (player_id, rating, updated_at) VALUES (?, ?, ?)')
-    .bind(id, DEFAULT_RATING, t).run();
+    .bind(id, DEFAULT_RATING, Date.now()).run();
   return getPlayer(env, id);
 }
 

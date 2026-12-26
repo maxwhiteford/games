@@ -2,6 +2,7 @@
 
 import { startOffline } from '../../shared/offline.js';
 import { createStore, newId } from './store.js';
+import { userLocalStorage, currentUser } from '../../account/household.js';
 import { createSound } from './sound.js';
 import { h, icon, tabletQuery } from './ui.js';
 import * as M from './modes.js';
@@ -9,7 +10,8 @@ import * as E from './engine.js';
 import { SCREENS } from './screens/index.js';
 
 const root = document.getElementById('app');
-const store = createStore();
+// Each player in the household has their own settings, players and scores.
+const store = createStore(userLocalStorage());
 let settings = store.settings();
 
 /** Screens where the back button pauses instead of leaving. */
@@ -17,6 +19,7 @@ const IN_GAME = new Set(['pass', 'secret', 'game', 'result', 'scoreboard']);
 
 export const app = {
   store,
+  player: currentUser().name,
   sound: createSound(() => settings.sounds),
   screen: null,
   updateReady: null,

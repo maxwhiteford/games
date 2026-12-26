@@ -3,11 +3,14 @@
 // Two views, chosen by the address: the puzzle library (#) and a puzzle
 // (#play/<id>), so the browser's back button works as expected.
 
-import { h, icon, sheet, confirm, storage, formatTime, registerServiceWorker } from '../../shared/ui.js';
+import { h, icon, sheet, confirm, formatTime, registerServiceWorker } from '../../shared/ui.js';
+import { userStorage, currentUser } from '../../account/household.js';
+import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
 import * as G from './game.js';
 import { PACKS } from './puzzles.js';
 
-const store = storage('nonogram.v1');
+// Each player in the household has their own games and settings.
+const store = userStorage('nonogram.v1');
 const settings = {
   autoCross: false,     // cross out the rest of a line once it matches its clues
   showMistakes: false,  // show wrong squares in red straight away
@@ -22,6 +25,8 @@ const saveGame = (game) => store.set(`game.${game.id}`, game);
 const $ = (id) => document.getElementById(id);
 const view = $('view');
 const timerEl = $('timer');
+userChip($('who'));
+keepFresh();
 $('menu').append(icon('more', 22));
 $('menu').addEventListener('click', () => (play ? playMenu() : libraryMenu()));
 timerEl.addEventListener('click', () => play && setPaused(!play.paused));
@@ -116,8 +121,9 @@ function libraryMenu() {
     actions: [
       { label: menuItem('settings', 'Settings'), value: 'settings', className: 'menu-opt' },
       { label: menuItem('help', 'How to play'), value: 'help', className: 'menu-opt' },
+      { label: menuItem('people', `Switch player (${currentUser().name})`), value: 'who', className: 'menu-opt' },
     ],
-  }).then((v) => { if (v === 'settings') showSettings(); if (v === 'help') showHelp(); });
+  }).then((v) => { if (v === 'settings') showSettings(); if (v === 'help') showHelp(); if (v === 'who') whoSheet(); });
 }
 
 const menuItem = (name, text) => h('span.menu-item', icon(name, 20), text);
@@ -500,8 +506,10 @@ async function playMenu() {
       { label: menuItem('grid', 'All puzzles'), value: 'all', className: 'menu-opt' },
       { label: menuItem('settings', 'Settings'), value: 'settings', className: 'menu-opt' },
       { label: menuItem('help', 'How to play'), value: 'help', className: 'menu-opt' },
+      { label: menuItem('people', `Switch player (${currentUser().name})`), value: 'who', className: 'menu-opt' },
     ],
   });
+  if (choice === 'who') whoSheet();
   if (choice === 'restart' && await confirm('Restart this puzzle?', 'Every square you have marked will be cleared.', { ok: 'Restart' })) {
     const { p } = play;
     play.game = G.newGame(p);

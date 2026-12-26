@@ -49,6 +49,25 @@ async function until(page, check, { timeout = 30000 } = {}) {
   }
 }
 
+// Creates a household on the account page (which must be open), with this
+// device's player renamed first if `name` is given. Resolves to its username.
+let households = 0;
+async function createHousehold(page, { name, password = 'password123' } = {}) {
+  if (name) {
+    await page.getByRole('button', { name: /^Rename / }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.player-row', { hasText: name }).waitFor();
+  }
+  const username = `t${Date.now().toString(36)}${++households}${Math.random().toString(36).slice(2, 6)}`;
+  await page.getByRole('textbox', { name: 'Choose a household username' }).fill(username);
+  await page.getByRole('textbox', { name: 'Choose a password' }).fill(password);
+  await page.getByRole('textbox', { name: 'Password again' }).fill(password);
+  await page.getByRole('button', { name: 'Create household' }).click();
+  await page.getByRole('heading', { name: username }).waitFor();
+  return username;
+}
+
 test('the hub links to every game, and every game loads', async () => {
   const { context, page, errors } = await open('/');
   const links = await page.locator('a.tile').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
@@ -63,7 +82,7 @@ test('the hub links to every game, and every game loads', async () => {
 
 test('server files are not served as assets', async () => {
   const { context, page } = await open('/');
-  for (const path of ['/worker.js', '/wrangler.toml', '/package.json', '/chess/server/index.js', '/chess/migrations/0001_init.sql', '/backgammon/server/room.js', '/backgammon/package.json', '/words/server/room.js', '/words/tools/build-words.py', '/words/package.json', '/tests/site.e2e.mjs']) {
+  for (const path of ['/worker.js', '/wrangler.toml', '/package.json', '/account/server/auth.js', '/account/tests/household.test.mjs', '/scripts/reset-password.mjs', '/chess/server/index.js', '/chess/migrations/0001_init.sql', '/backgammon/server/room.js', '/backgammon/package.json', '/words/server/room.js', '/words/tools/build-words.py', '/words/package.json', '/tests/site.e2e.mjs']) {
     const res = await page.request.get(BASE + path);
     assert.equal(res.status(), 404, path);
   }
@@ -116,7 +135,6 @@ test('Nonogram: paint a square, then finish a puzzle with hints', async () => {
 
 test('Chess: play the computer, and it answers', async () => {
   const { context, page, errors } = await open('/chess/');
-  await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('button', { name: /Play the computer/ }).click();
   await page.getByRole('button', { name: /White/ }).click();
   await page.click('[data-sq="e2"]');
@@ -138,13 +156,11 @@ test('Chess: play the computer, and it answers', async () => {
 
 test('Chess: two friends play each other live', async () => {
   const a = await open('/chess/');
-  await a.page.getByRole('button', { name: 'Save' }).click();
   await a.page.getByRole('button', { name: /Play a friend/ }).click();
   await a.page.waitForURL(/#play\//);
   const link = a.page.url();
 
   const b = await open('/chess/');
-  await b.page.getByRole('button', { name: 'Save' }).click();
   await b.page.goto(link);
 
   // The game's creator plays White.
@@ -176,7 +192,7 @@ test('opening one game saves every game for offline play', async () => {
   const { context, page, errors } = await open('/sudoku/', { serviceWorkers: 'allow' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
   // One cache per game, plus the hub and the shared files.
-  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 9);
+  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 10);
 
   await context.setOffline(true);
   const checks = {
@@ -223,7 +239,7 @@ test('an old per-game worker removes itself and its saved files', async () => {
     return regs.length === 1 && regs[0].scope === location.origin + '/' && !keys.some((k) => k.startsWith('nonogram-'));
   }, { timeout: 15000 });
   // The site's own saved games are untouched.
-  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 9);
+  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 10);
   await context.close();
 });
 
@@ -251,10 +267,9 @@ test('every page installs the same app, "Games"', async () => {
 
 // ---------- Backgammon ----------
 
-async function openBackgammon(path = '/backgammon/') {
-  const o = await open(path);
-  const welcome = o.page.locator('dialog.sheet', { hasText: 'Welcome to Backgammon' });
-  if (await welcome.count()) await welcome.getByRole('button', { name: 'Skip' }).click();
+async function openBackgammon(path = '/backgammon/', { household } = {}) {
+  const o = await open(household ? '/account/' : path);
+  if (household) { await createHousehold(o.page, household); await o.page.goto(BASE + path, { waitUntil: 'networkidle' }); }
   return o;
 }
 
@@ -301,7 +316,7 @@ test('Backgammon: play the computer by tapping, undo, and it answers', async () 
   await tapTurn(page);
   await page.waitForFunction((n) => document.querySelectorAll('.moves .mv .who').length >= n + 2, before, { timeout: 20000 });
   // The game is saved on this device.
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('backgammon.v1.ai')));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.backgammon.v1.ai`)));
   assert.ok(saved.game.log.length >= 3);
   assert.deepEqual(errors, []);
   await context.close();
@@ -331,13 +346,13 @@ test('Backgammon: two players on one device keep a running score', async () => {
   await context.close();
 });
 
-test('Backgammon: two friends play live, and both ratings change', async () => {
-  const a = await openBackgammon();
+test('Backgammon: two signed-in friends play live, and both ratings change', async () => {
+  const a = await openBackgammon('/backgammon/', { household: { name: 'Ann' } });
   await a.page.getByRole('button', { name: /Play a friend online/ }).click();
   await a.page.getByRole('button', { name: 'Get a link' }).click();
   await a.page.waitForURL(/#play\//);
   const link = a.page.url();
-  const b = await openBackgammon();
+  const b = await openBackgammon('/backgammon/', { household: { name: 'Ben' } });
   await b.page.goto(link);
 
   // The opening roll decides who goes first. Each plays a turn by tapping.
@@ -416,12 +431,14 @@ async function placeTiles(page, placements) {
   }
 }
 
-async function setRack(page, key, seat, letters) {
-  await page.evaluate(([key, seat, letters]) => {
+async function setRack(page, name, seat, letters) {
+  await page.evaluate(([name, seat, letters]) => {
+    // Games save under the current player's name (see account/household.js).
+    const key = `u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.${name}`;
     const s = JSON.parse(localStorage.getItem(key));
     s.game.racks[seat] = letters;
     localStorage.setItem(key, JSON.stringify(s));
-  }, [key, seat, letters]);
+  }, [name, seat, letters]);
   await page.reload();
   await page.locator('.rack .rt').first().waitFor();
 }
@@ -535,7 +552,7 @@ test('Word Tiles: two friends play live, and the server checks every move', asyn
   // The server refuses a move the page would never send: a word that isn't one.
   const refusal = await other.page.evaluate(async () => {
     const room = location.hash.split('/')[1];
-    const ws = new WebSocket(`ws://${location.host}/words/ws/${room}?playerId=${JSON.parse(localStorage.getItem('words.v1.id'))}&name=x`);
+    const ws = new WebSocket(`ws://${location.host}/words/ws/${room}?playerId=${JSON.parse(localStorage.getItem('site.v1.household')).current}&name=x`);
     const next = (type) => new Promise((resolve) => ws.addEventListener('message', function on(e) {
       const m = JSON.parse(e.data);
       if (m.type === type) { ws.removeEventListener('message', on); resolve(m); }

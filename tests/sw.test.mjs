@@ -24,6 +24,8 @@ const NOT_SERVED = [
   /^chess\/(server|migrations)\//,
   /^backgammon\/server\//,
   /^words\/server\//,
+  /^account\/server\//,
+  /^scripts\//,
   /LICENSE|OFL-.*\.txt$|COPYRIGHT-.*\.txt$/,
 ];
 

@@ -1,10 +1,15 @@
 import { Chess } from '../js/vendor/chess.js';
 import { updateRating } from '../js/shared/rating.js';
 import { randomName } from '../js/shared/names.js';
+import { actingAs } from '../../account/server/index.js';
 
 // One instance per PvP room. Holds the authoritative game state, relays moves
 // between the two connected players in real time, and writes the final result
 // (with rating updates) to D1 when the game ends.
+//
+// A player joins as a household user (checked against the session cookie,
+// which comes with the WebSocket request) or as a guest. The game is rated
+// only if both players are household users.
 export class GameRoom {
   constructor(state, env) {
     this.state = state;
@@ -93,30 +98,36 @@ export class GameRoom {
     if (upgrade !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
     }
+    const url = new URL(request.url);
+    const playerId = url.searchParams.get('playerId') || crypto.randomUUID();
+    let identity;
+    try { identity = await actingAs(request, this.env, playerId); } catch { identity = { status: 'guest' }; }
+    if (identity.status === 'forbidden') return new Response('Sign in to play as this player', { status: 403 });
+    const member = identity.status === 'member';
+    const name = member ? identity.player.display_name : (String(url.searchParams.get('name') || '').slice(0, 24) || randomName());
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    this.handleSession(server, request);
+    this.handleSession(server, playerId, name, member);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  handleSession(ws, request) {
+  handleSession(ws, playerId, name, member) {
     ws.accept();
-    const url = new URL(request.url);
-    const playerId = url.searchParams.get('playerId') || crypto.randomUUID();
-    const name = url.searchParams.get('name') || randomName();
 
     // Assign a color: first comer is white, second is black, others spectate.
     let color = null;
     if (!this.players.w) {
-      this.players.w = { id: playerId, name };
+      this.players.w = { id: playerId, name, member };
       color = 'w';
     } else if (!this.players.b && this.players.w.id !== playerId) {
-      this.players.b = { id: playerId, name };
+      this.players.b = { id: playerId, name, member };
       color = 'b';
     } else if (this.players.w.id === playerId) {
       color = 'w';
+      Object.assign(this.players.w, { name, member });
     } else if (this.players.b && this.players.b.id === playerId) {
       color = 'b';
+      Object.assign(this.players.b, { name, member });
     } else {
       color = 'spectator';
     }
@@ -204,11 +215,11 @@ export class GameRoom {
     }
     await this.persist();
 
-    // Update ratings in D1 (only if both players are real and identified).
+    // Update ratings in D1, only if both players are household users.
     const w = this.players.w;
     const b = this.players.b;
     let ratingInfo = null;
-    if (w && b && w.id !== b.id) {
+    if (w && b && w.id !== b.id && w.member && b.member) {
       ratingInfo = await this.updateRatings(w.id, b.id, result);
     }
     await this.persistGameRow({ result, ratings: ratingInfo });

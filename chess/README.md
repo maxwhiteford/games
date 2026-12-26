@@ -4,7 +4,7 @@ Chess for ages 10 and up, at `/chess/` on the games site. It used to be the sepa
 
 - **Play the computer.** The computer plays at your rating. Win and it gets stronger. These games work offline. Finished games are uploaded, and your rating updated, when you are next online.
 - **Play a friend.** You get a link to send. The first person to open it plays the other side, live on their own device.
-- **Ratings.** Everyone starts at 800. There are no accounts: the browser keeps a player id, and players pick a display name.
+- **Ratings.** Everyone starts at 800. The player is the household's current player (see `../account/README.md`). Signed in to a household, the rating is kept on the server, games with a friend who is also signed in are rated, and the player is on the leaderboard. Signed out, the player is a guest: the rating is kept on the device, so the computer still plays at their level, and games with friends are unrated.
 
 ## Files
 
@@ -12,7 +12,7 @@ Chess for ages 10 and up, at `/chess/` on the games site. It used to be the sepa
 |---|---|
 | `index.html`, `css/app.css`, `js/app.js` | The app. It uses the site's shared 10+ style (`../shared/`). |
 | `js/ai-worker.js` | Runs the computer player in a Web Worker, so the page stays responsive. |
-| `js/shared/` | Code used by both the browser and the server: `engine.js` (the computer player), `rating.js` (ratings and computer strength) and `names.js` (random display names). |
+| `js/shared/` | Code used by both the browser and the server: `engine.js` (the computer player), `rating.js` (ratings and computer strength) and `names.js` (random names for guests in games with friends). |
 | `js/vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 (BSD 2-Clause), unchanged apart from the source-map comment. |
 | `server/index.js` | The API under `/chess/api/`, called from the site's `worker.js`. |
 | `server/game-room.js` | The `GameRoom` Durable Object. It holds each game with a friend, checks every move and relays it over a WebSocket at `/chess/ws/<room>`. |
@@ -23,8 +23,8 @@ Chess for ages 10 and up, at `/chess/` on the games site. It used to be the sepa
 
 ## What is saved where
 
-- **On the device** (`localStorage`, keys starting `chess.v1.`): the player id and name, a game against the computer that is still in progress, and finished games waiting to be uploaded.
-- **On the server** (D1): players, ratings, finished games and the leaderboard. Players (id and name) are shared with Backgammon, which keeps its own ratings in its own tables.
+- **On the device** (`localStorage`, keys starting `u.<player id>.chess.v1.`, one set per player): the player's rating, a game against the computer that is still in progress, and finished games waiting to be uploaded.
+- **On the server** (D1): household players' ratings, finished games and the leaderboard. Every request that acts for a player is checked against the household it is signed in to. Players are shared with Backgammon, which keeps its own ratings in its own tables.
 
 ## Ratings
 

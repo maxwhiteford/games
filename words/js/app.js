@@ -8,13 +8,16 @@
 //    the tiles and checks every word)
 // None of these are rated. Results of games on this device stay on it.
 
-import { h, icon, sheet, toast, confirm, storage, registerServiceWorker } from '../../shared/ui.js';
+import { h, icon, sheet, toast, confirm, registerServiceWorker } from '../../shared/ui.js';
+import { userStorage, currentUser } from '../../account/household.js';
+import { userChip, keepFresh } from '../../account/ui.js';
 import * as E from './engine.js';
 import { BoardView, tile } from './board.js';
 import { LEVELS } from './ai.js';
 import { renderGuide } from './guide.js';
 
-const store = storage('words.v1');
+// Each player in the household has their own games and records.
+const store = userStorage('words.v1');
 const app = document.getElementById('app');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -34,44 +37,16 @@ const isWord = (w) => !!WORDS?.has(w);
 
 // ---------- The player ----------
 //
-// Chess and Backgammon keep a player (an anonymous id and a name). Word
-// Tiles uses the same name and id if there is one; it has no ratings, so
-// nothing is sent to a server except in a game with a friend.
+// The household's current player (see account/). Word Tiles has no ratings,
+// so nothing is sent to a server except in a game with a friend, where the
+// name is shown to the other player.
 
-function sharedPlayer() {
-  for (const key of ['chess.v1.player', 'backgammon.v1.player']) {
-    try { const p = JSON.parse(localStorage.getItem(key)); if (p?.id) return p; } catch { /* ignore */ }
-  }
-  return null;
-}
-function playerId() {
-  let id = store.get('id');
-  if (!id) { id = sharedPlayer()?.id || crypto.randomUUID(); store.set('id', id); }
-  return id;
-}
-const myName = () => store.get('name') || sharedPlayer()?.display_name || 'You';
+const playerId = () => currentUser().id;
+const myName = () => currentUser().name;
 
 const identity = document.getElementById('identity');
-identity.addEventListener('click', () => editName());
-function renderIdentity() {
-  identity.replaceChildren(h('span.id-name', myName()));
-  identity.setAttribute('aria-label', `${myName()}. Change name`);
-}
-
-async function editName() {
-  const input = h('input.text-input', { maxlength: 24, value: myName(), 'aria-label': 'Your name' });
-  setTimeout(() => { input.focus(); input.select(); }, 30);
-  const ok = await sheet({
-    title: 'Your name',
-    body: h('div', h('p.muted', 'Shown to friends you play online, and used as your name on this device.'), h('div.name-row', input)),
-    actions: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }],
-  });
-  if (ok && input.value.trim()) {
-    store.set('name', input.value.trim().slice(0, 24));
-    renderIdentity();
-    if (!location.hash) renderHome();
-  }
-}
+function renderIdentity() { userChip(identity); }
+keepFresh();
 
 // ---------- Routing ----------
 
@@ -189,7 +164,7 @@ async function startComputerGame() {
 }
 
 async function startLocalGame() {
-  const last = store.get('localNames', [store.get('name') || sharedPlayer()?.display_name || 'Player 1', 'Player 2']);
+  const last = store.get('localNames', [myName(), 'Player 2']);
   let count = Math.min(4, Math.max(2, last.length));
   const inputs = [0, 1, 2, 3].map((i) => h('input.text-input', { maxlength: 20, value: last[i] || `Player ${i + 1}`, 'aria-label': `Player ${i + 1}’s name` }));
   const fields = h('div.fields');
@@ -462,7 +437,11 @@ class Table {
     };
     root.addEventListener('pointerup', end);
     root.addEventListener('pointercancel', (e) => { if (drag?.ghost) drag.ghost.remove(); drag?.src.classList.remove('dragging'); drag = null; });
-    root.addEventListener('click', (e) => { if (this.suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+    // The click a drag ends with lands on the board or the rack: ignore it
+    // there, but never swallow a quick tap on Play and the other buttons.
+    root.addEventListener('click', (e) => {
+      if (this.suppressClick && !e.target.closest('.controls')) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
   }
 
   // ----- Drawing -----

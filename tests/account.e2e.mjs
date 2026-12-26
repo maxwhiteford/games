@@ -1,0 +1,262 @@
+// End-to-end checks for households: players on a device, signing in, and the
+// server refusing to let anyone act for another household's players.
+// Run like site.e2e.mjs (npm run dev, then npm run test:e2e).
+//
+// Two tests change the local database directly (with wrangler), so they only
+// run against `npm run dev` on this machine.
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const BASE = (process.env.BASE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
+const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)/.test(BASE);
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+async function open(path, { width = 390, height = 844 } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of 40[13]/.test(m.text())) errors.push(m.text()); });
+  await page.goto(BASE + path, { waitUntil: 'networkidle' });
+  return { context, page, errors };
+}
+
+let households = 0;
+const newUsername = () => `t${Date.now().toString(36)}${++households}${Math.random().toString(36).slice(2, 6)}`;
+
+// Creates a household on the account page (which must be open).
+async function createHousehold(page, { name, password = 'password123' } = {}) {
+  if (name) await rename(page, name);
+  const username = newUsername();
+  await page.getByRole('textbox', { name: 'Choose a household username' }).fill(username);
+  await page.getByRole('textbox', { name: 'Choose a password' }).fill(password);
+  await page.getByRole('textbox', { name: 'Password again' }).fill(password);
+  await page.getByRole('button', { name: 'Create household' }).click();
+  await page.getByRole('heading', { name: username }).waitFor();
+  return username;
+}
+
+async function rename(page, name) {
+  await page.getByRole('button', { name: /^Rename / }).first().click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.player-row', { hasText: name }).waitFor();
+}
+
+async function signIn(page, username, password = 'password123') {
+  await page.getByRole('textbox', { name: 'Household username', exact: true }).fill(username);
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+const household = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('site.v1.household')));
+const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'chess_db', '--local', '--json', '--command', command], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+
+test('a device’s first player gets the games saved so far, and players keep their games apart', async () => {
+  // Wide enough for Sudoku to show its player chip.
+  const { context, page, errors } = await open('/', { width: 430 });
+  // A device that played before households: a Chess player and a Sudoku record.
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('chess.v1.player', JSON.stringify({ id: 'e2e-old-player-1', display_name: 'Ada', rating: 900 }));
+    localStorage.setItem('sudoku.v1.stats', JSON.stringify({ easy: { played: 4, won: 4 } }));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#who-people .who-opt.on', { hasText: 'Ada' }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('u.e2e-old-player-1.sudoku.v1.stats')), '{"easy":{"played":4,"won":4}}');
+
+  // Add a second player and play as them: Sudoku starts afresh for them.
+  await page.getByRole('link', { name: 'Add a player' }).click();
+  await page.getByRole('textbox', { name: 'New player’s name' }).fill('Bo');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.locator('.player-row', { hasText: 'Bo' }).waitFor();
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.locator('#who-people .who-opt', { hasText: 'Bo' }).click();
+  await page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  assert.match(await page.locator('#who').textContent(), /Bo/);
+  const bo = (await household(page)).current;
+  assert.notEqual(bo, 'e2e-old-player-1');
+
+  // A new player first sees the level picker, which offers to switch player.
+  await page.getByRole('button', { name: 'Switch player', exact: true }).click();
+  await Promise.all([page.waitForEvent('load'), page.locator('dialog .who-opt', { hasText: 'Ada' }).click()]);
+  assert.match(await page.locator('#who').textContent(), /Ada/);
+  // And from the game's own player chip.
+  if (await page.locator('dialog[open]').count()) await page.getByRole('button', { name: /^Easy/ }).click();
+  await page.locator('#who').click();
+  await Promise.all([page.waitForEvent('load'), page.locator('dialog .who-opt', { hasText: 'Bo' }).click()]);
+  assert.match(await page.locator('#who').textContent(), /Bo/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a household made on one device signs in on another, which can bring its own players', async () => {
+  const a = await open('/account/');
+  await a.page.getByRole('textbox', { name: 'New player’s name' }).fill('Cy');
+  await a.page.getByRole('button', { name: 'Add', exact: true }).click();
+  await a.page.locator('.player-row', { hasText: 'Cy' }).waitFor();
+  const username = await createHousehold(a.page, { name: 'Dee' });
+  const listA = (await household(a.page)).users.map((u) => u.name).sort();
+  assert.deepEqual(listA, ['Cy', 'Dee']);
+
+  // The second device has a player of its own, with a game saved.
+  const b = await open('/account/');
+  await rename(b.page, 'Eve');
+  await b.page.evaluate(() => {
+    const h = JSON.parse(localStorage.getItem('site.v1.household'));
+    localStorage.setItem(`u.${h.current}.sudoku.v1.settings`, '{"checkAsYouGo":true}');
+  });
+  await signIn(b.page, username);
+  const merge = b.page.locator('dialog', { hasText: 'Players on this device' });
+  await merge.waitFor();
+  await merge.getByRole('combobox', { name: 'What to do with Eve' }).selectOption('add');
+  await merge.getByRole('button', { name: 'Done' }).click();
+  await b.page.getByRole('heading', { name: username }).waitFor();
+  await b.page.locator('.player-row', { hasText: 'Eve' }).waitFor();
+  const hb = await household(b.page);
+  assert.deepEqual(hb.users.map((u) => u.name).sort(), ['Cy', 'Dee', 'Eve']);
+  const eve = hb.users.find((u) => u.name === 'Eve');
+  assert.equal(await b.page.evaluate((id) => localStorage.getItem(`u.${id}.sudoku.v1.settings`), eve.id), '{"checkAsYouGo":true}');
+
+  // The first device picks up the new player when it next checks.
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await a.page.locator('#who-people .who-opt', { hasText: 'Eve' }).waitFor();
+
+  // Signing out leaves a fresh player on that device.
+  await b.page.goto(BASE + '/account/', { waitUntil: 'networkidle' });
+  await b.page.getByRole('button', { name: /Sign out on this device/ }).click();
+  await b.page.locator('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await b.page.getByRole('heading', { name: 'Players on this device' }).waitFor();
+  assert.equal((await household(b.page)).signedIn, false);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('five wrong passwords lock the household for a while', async () => {
+  const { context, page } = await open('/account/');
+  const username = await createHousehold(page);
+  const login = (password) => page.request.post(BASE + '/account/api/login', { data: { username, password } });
+  for (let i = 0; i < 5; i++) assert.equal((await login('wrong-password')).status(), 401);
+  const locked = await login('password123');
+  assert.equal(locked.status(), 429);
+  assert.match((await locked.json()).error, /Try again in 15 minutes/);
+  // A form posted from another site is refused.
+  const form = await page.request.post(BASE + '/account/api/logout', { form: { x: '1' } });
+  assert.equal(form.status(), 415);
+  await context.close();
+});
+
+test('nobody can play as, or see the games of, another household’s player', async () => {
+  const a = await open('/account/');
+  await createHousehold(a.page, { name: 'Fay' });
+  const fay = (await household(a.page)).current;
+  const b = await open('/account/');
+  await createHousehold(b.page);
+
+  const finish = (page, playerId) => page.request.post(BASE + '/chess/api/game/ai/finish', {
+    data: { gameId: crypto.randomUUID(), playerId, playerColor: 'w', result: '1-0', aiLevel: 1, pgn: '', ply: 0 },
+  });
+  // Fay's own household can.
+  const mine = await finish(a.page, fay);
+  assert.equal(mine.status(), 200);
+  assert.ok((await mine.json()).player.rating > 800);
+  // Another household can't, and nor can someone signed out.
+  assert.equal((await finish(b.page, fay)).status(), 403);
+  const nobody = await browser.newContext();
+  assert.equal((await nobody.request.post(BASE + '/chess/api/game/ai/finish', { data: { gameId: crypto.randomUUID(), playerId: fay, playerColor: 'w', result: '1-0' } })).status(), 403);
+  assert.equal((await b.page.request.get(BASE + '/chess/api/games/' + fay)).status(), 403);
+  assert.equal((await b.page.request.post(BASE + '/backgammon/api/game/ai/finish', { data: { gameId: crypto.randomUUID(), playerId: fay, won: true } })).status(), 403);
+  // A player nobody has claimed plays as a guest: nothing is rated.
+  const guest = await nobody.request.post(BASE + '/chess/api/game/ai/finish', { data: { gameId: crypto.randomUUID(), playerId: crypto.randomUUID(), playerColor: 'w', result: '1-0' } });
+  assert.deepEqual(await guest.json(), { player: null, guest: true });
+
+  // Fay is on her household's leaderboard; the other household's is empty of her.
+  const own = await (await a.page.request.get(BASE + '/chess/api/leaderboard?household=1')).json();
+  assert.deepEqual(own.leaderboard.map((p) => p.display_name), ['Fay']);
+  const other = await (await b.page.request.get(BASE + '/chess/api/leaderboard?household=1')).json();
+  assert.ok(!other.leaderboard.some((p) => p.id === fay));
+  await nobody.close();
+  await a.context.close();
+  await b.context.close();
+});
+
+test('Chess: an online game between guests is unrated', async () => {
+  const a = await open('/chess/');
+  await a.page.locator('.offline-note', { hasText: 'Playing as a guest' }).waitFor();
+  await a.page.getByRole('button', { name: /Play a friend/ }).click();
+  await a.page.waitForURL(/#play\//);
+  const b = await open('/chess/');
+  await b.page.goto(a.page.url());
+  await a.page.locator('.seat .turn', { hasText: 'Your move' }).waitFor({ timeout: 10000 });
+  await a.page.click('[data-sq="e2"]');
+  await a.page.click('[data-sq="e4"]');
+  await b.page.locator('.moves .mv', { hasText: 'e4' }).waitFor({ timeout: 10000 });
+  await b.page.getByRole('button', { name: 'Resign' }).click();
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  const won = a.page.locator('dialog.sheet', { hasText: 'You won' });
+  await won.waitFor({ timeout: 10000 });
+  assert.doesNotMatch(await won.textContent(), /Rating/);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('a player from before households keeps their rating when their household claims them', { skip: !LOCAL && 'needs the local database' }, async () => {
+  const id = `e2e-anon-${Date.now().toString(36)}`;
+  const t = Date.now();
+  sql(`INSERT INTO players (id, display_name, rating, games_played, wins, created_at, updated_at) VALUES ('${id}', 'Old Name', 1234, 7, 7, ${t}, ${t})`);
+  // Never claimed: not on the leaderboard.
+  const { context, page, errors } = await open('/');
+  let board = await (await page.request.get(BASE + '/chess/api/leaderboard')).json();
+  assert.ok(!board.leaderboard.some((p) => p.id === id));
+
+  await page.evaluate((pid) => {
+    localStorage.clear();
+    localStorage.setItem('chess.v1.player', JSON.stringify({ id: pid, display_name: 'Gus', rating: 1234 }));
+  }, id);
+  await page.goto(BASE + '/account/', { waitUntil: 'networkidle' });
+  await createHousehold(page);
+  await page.goto(BASE + '/chess/', { waitUntil: 'networkidle' });
+  await page.locator('#identity .uc-extra', { hasText: '1234' }).waitFor();
+  board = await (await page.request.get(BASE + '/chess/api/leaderboard')).json();
+  assert.equal(board.leaderboard.find((p) => p.id === id)?.display_name, 'Gus');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a password reset by hand signs every device out and asks for a new password', { skip: !LOCAL && 'needs the local database' }, async () => {
+  const a = await open('/account/');
+  const username = await createHousehold(a.page);
+  const out = execFileSync('node', ['scripts/reset-password.mjs', username, '--local'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const temp = out.match(/password is now\s+(\S+)/)[1];
+
+  // The old session no longer works.
+  assert.equal((await a.page.request.get(BASE + '/account/api/me')).status(), 401);
+  await a.page.reload({ waitUntil: 'networkidle' });
+  await a.page.getByRole('heading', { name: 'Players on this device' }).waitFor();
+
+  await signIn(a.page, username, temp);
+  const sheet = a.page.locator('dialog', { hasText: 'Choose a new password' });
+  await sheet.waitFor();
+  await sheet.getByRole('textbox', { name: 'Current password' }).fill(temp);
+  await sheet.getByRole('textbox', { name: 'New password', exact: true }).fill('brand-new-pass');
+  await sheet.getByRole('textbox', { name: 'New password again' }).fill('brand-new-pass');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await a.page.getByText('Password changed.').waitFor();
+  const me = await (await a.page.request.get(BASE + '/account/api/me')).json();
+  assert.equal(me.household.mustChange, false);
+  assert.deepEqual(a.errors, []);
+  await a.context.close();
+});
