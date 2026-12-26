@@ -1,8 +1,8 @@
 // Offline support for the whole site: one service worker for every game.
 //
 // Opening any page installs this worker, which saves every game. They all
-// then open instantly and work with no connection (apart from Chess's online
-// features: ratings and games with friends).
+// then open instantly and work with no connection (apart from the online
+// features of Chess and Backgammon: ratings and games with friends).
 //
 // Each game has its own list of files and its own VERSION, and is saved in a
 // cache of its own. When you change a file, bump that game's VERSION here
@@ -13,7 +13,7 @@ const GAMES = {
   // The home page. Its folder is the site root.
   hub: {
     folder: '',
-    version: '2026-12-25-01',
+    version: '2026-12-26-01',
     files: [
       '', 'hub.css', 'manifest.webmanifest',
       'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -24,7 +24,7 @@ const GAMES = {
   // this worker. A change here is an update to every game.
   shared: {
     folder: 'shared/',
-    version: '2026-12-24-01',
+    version: '2026-12-26-01',
     files: ['ui.css', 'ui.js', 'offline.js', 'fonts/nunito-latin-wght-normal.woff2'],
   },
   sudoku: {
@@ -52,6 +52,15 @@ const GAMES = {
       '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',
       'js/shared/rating.js', 'js/vendor/chess.js',
+      'icons/favicon.svg', 'icons/icon-192.png',
+    ],
+  },
+  backgammon: {
+    folder: 'backgammon/',
+    version: '2026-12-26-01',
+    files: [
+      '', 'css/app.css',
+      'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js', 'js/names.js',
       'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
@@ -85,8 +94,9 @@ const GAMES = {
   },
 };
 
-// Chess talks to its server for ratings and friend games: never cache those.
-const BYPASS = ['chess/api/', 'chess/ws/'];
+// Chess and Backgammon talk to their servers for ratings and friend games:
+// never cache those.
+const BYPASS = ['chess/api/', 'chess/ws/', 'backgammon/api/', 'backgammon/ws/'];
 
 // ---------- Where things are ----------
 

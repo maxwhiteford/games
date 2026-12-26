@@ -22,6 +22,7 @@ const NOT_SERVED = [
   /(^|\/)(README\.md|package(-lock)?\.json|sw\.js|_headers|\.assetsignore|\.gitignore|wrangler\.toml|worker\.js)$/,
   /(^|\/)(tests|tools|node_modules|\.git|\.wrangler)\//,
   /^chess\/(server|migrations)\//,
+  /^backgammon\/server\//,
   /LICENSE|OFL-.*\.txt$/,
 ];
 
