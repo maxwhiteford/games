@@ -39,7 +39,14 @@ export function ensureSchema(env) {
       const { results } = await env.DB.prepare('PRAGMA table_info(players)').all();
       const have = new Set(results.map((c) => c.name));
       for (const [name, type] of Object.entries(PLAYER_COLUMNS)) {
-        if (!have.has(name)) await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${name} ${type}`).run();
+        if (have.has(name)) continue;
+        // Two requests arriving together on a fresh deploy can both try to add
+        // the column: whichever loses finds it already there, which is fine.
+        try {
+          await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${name} ${type}`).run();
+        } catch (err) {
+          if (!/duplicate column/i.test(String(err?.message || err))) throw err;
+        }
       }
       await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_players_household ON players(household_id)').run();
     })().catch((err) => { ready = null; throw err; });
