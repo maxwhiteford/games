@@ -24,7 +24,7 @@ Chess for ages 10 and up, at `/chess/` on the games site. It used to be the sepa
 ## What is saved where
 
 - **On the device** (`localStorage`, keys starting `chess.v1.`): the player id and name, a game against the computer that is still in progress, and finished games waiting to be uploaded.
-- **On the server** (D1): players, ratings, finished games and the leaderboard.
+- **On the server** (D1): players, ratings, finished games and the leaderboard. Players (id and name) are shared with Backgammon, which keeps its own ratings in its own tables.
 
 ## Ratings
 

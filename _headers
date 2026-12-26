@@ -57,3 +57,9 @@
 
 /chess/manifest.webmanifest
   Cache-Control: no-store
+
+/backgammon/
+  Cache-Control: no-store
+
+/backgammon/index.html
+  Cache-Control: no-store

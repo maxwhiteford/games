@@ -1,4 +1,5 @@
-// Shared helpers for the ages 10+ games (the hub, Sudoku, Nonogram, Chess).
+// Shared helpers for the ages 10+ games (the hub, Sudoku, Nonogram, Chess,
+// Backgammon).
 // Plain ES module, no build step. Pairs with shared/ui.css.
 
 import { startOffline } from './offline.js';

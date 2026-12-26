@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Games",
   "short_name": "Games",
-  "description": "Puzzles, strategy and play: Sudoku, Nonogram, Chess, Hangman and Drawing.",
+  "description": "Puzzles, strategy and play: Sudoku, Nonogram, Chess, Backgammon, Hangman and Drawing.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -64,6 +64,18 @@
       "icons": [
         {
           "src": "./chess/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Backgammon",
+      "description": "Play the computer, a friend on this device, or a friend online.",
+      "url": "./backgammon/",
+      "icons": [
+        {
+          "src": "./backgammon/icons/icon-192.png",
           "sizes": "192x192",
           "type": "image/png"
         }

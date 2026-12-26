@@ -1,4 +1,4 @@
-# The whole games site: static games plus the chess server, as one Worker.
+# The whole games site: static games plus the Chess and Backgammon servers, as one Worker.
 name = "games"
 main = "worker.js"
 compatibility_date = "2026-12-01"
@@ -9,7 +9,8 @@ compatibility_date = "2026-12-01"
 directory = "."
 binding = "ASSETS"
 
-# Chess: D1 database for ratings, game history and resumable games.
+# Chess and Backgammon: D1 database for players, ratings, game history and
+# resumable games. Backgammon creates its own tables (bg_*) on first use.
 # This is the same database the standalone Knight School Chess Worker used,
 # so players keep their ratings and history.
 [[d1_databases]]
@@ -26,3 +27,12 @@ class_name = "GameRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["GameRoom"]
+
+# Backgammon: one Durable Object per live game with a friend.
+[[durable_objects.bindings]]
+name = "BG_ROOM"
+class_name = "BackgammonRoom"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["BackgammonRoom"]

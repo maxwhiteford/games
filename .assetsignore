@@ -18,6 +18,10 @@ chess/server
 chess/migrations
 chess/README.md
 
+# Backgammon server code
+backgammon/server
+backgammon/README.md
+
 # Per-game tooling
 **/package.json
 **/tests
