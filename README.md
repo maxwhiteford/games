@@ -10,7 +10,7 @@ A small set of browser games, served from one Cloudflare Worker.
 | Hangman | `hangman/` | 4 to 9 | this device |
 | Drawing | `drawing/` | 4 to 9 | this device |
 
-The home page (`index.html`) lists them in two groups. Every game is a separate app you can add to a home screen. Opening any page saves every game, so they all then work offline (apart from Chess against a friend, and Chess ratings).
+The home page (`index.html`) lists them in two groups. The whole site installs as one app, "Games", from any page (`manifest.webmanifest`). On Android, a long press on its icon shows a shortcut to each game. Opening any page saves every game, so they all then work offline (apart from Chess against a friend, and Chess ratings).
 
 ## Two styles
 
@@ -26,7 +26,7 @@ There is no build step anywhere. Every file in the repository is served as it is
 - `worker.js` sends `/chess/api/…` and `/chess/ws/…` to the chess server code in `chess/server/`. Everything else is a static file.
 - The chess database is D1 (`chess_db`), and its schema is in `chess/migrations/`.
 - Games between friends run in a Durable Object (`GameRoom`).
-- `_headers` stops browsers caching each game's page, manifest and service worker, so updates arrive promptly.
+- `_headers` stops browsers caching each game's page, the manifest and the service workers, so updates arrive promptly.
 
 ## Running it locally
 

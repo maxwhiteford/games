@@ -13,7 +13,7 @@ const GAMES = {
   // The home page. Its folder is the site root.
   hub: {
     folder: '',
-    version: '2026-12-24-01',
+    version: '2026-12-25-01',
     files: [
       '', 'hub.css', 'manifest.webmanifest',
       'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -29,40 +29,37 @@ const GAMES = {
   },
   sudoku: {
     folder: 'sudoku/',
-    version: '2026-12-24-01',
+    version: '2026-12-25-01',
     files: [
-      '', 'manifest.webmanifest', 'css/app.css',
+      '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/grid.js', 'js/logic.js', 'js/puzzles.js', 'js/transform.js',
-      'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-      'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
+      'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
   nonogram: {
     folder: 'nonogram/',
-    version: '2026-12-24-01',
+    version: '2026-12-25-01',
     files: [
-      '', 'manifest.webmanifest', 'css/app.css',
+      '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/puzzles.js', 'js/solver.js',
-      'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-      'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
+      'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
   chess: {
     folder: 'chess/',
-    version: '2026-12-24-01',
+    version: '2026-12-25-01',
     files: [
-      '', 'manifest.webmanifest', 'css/app.css',
+      '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',
       'js/shared/rating.js', 'js/vendor/chess.js',
-      'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-      'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
+      'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
   hangman: {
     folder: 'hangman/',
-    version: '2026-12-24-01',
+    version: '2026-12-25-01',
     files: [
-      '', 'manifest.webmanifest', 'css/app.css',
+      '', 'css/app.css',
       'js/app.js', 'js/art.js', 'js/engine.js', 'js/modes.js', 'js/sound.js', 'js/stats.js',
       'js/store.js', 'js/ui.js', 'js/words.js',
       'js/screens/index.js', 'js/screens/home.js', 'js/screens/howto.js', 'js/screens/solo.js',
@@ -71,21 +68,19 @@ const GAMES = {
       'fonts/fredoka-latin-600-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2',
       'fonts/nunito-latin-700-normal.woff2', 'fonts/nunito-latin-800-normal.woff2',
       'fonts/nunito-latin-900-normal.woff2',
-      'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-      'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
+      'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
   drawing: {
     folder: 'drawing/',
-    version: '2026-12-24-01',
+    version: '2026-12-25-01',
     files: [
-      '', 'manifest.webmanifest', 'css/app.css',
+      '', 'css/app.css',
       'js/app.js', 'js/brushes.js', 'js/model.js', 'js/store.js', 'js/ui.js',
       'js/screens/home.js', 'js/screens/draw.js', 'js/screens/sheets.js',
       'fonts/fredoka-latin-600-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2',
       'fonts/nunito-latin-800-normal.woff2', 'fonts/nunito-latin-900-normal.woff2',
-      'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-      'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
+      'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
 };
