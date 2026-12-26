@@ -3,6 +3,7 @@
 import { startOffline } from '../../shared/offline.js';
 import { openStore, loadTools, saveTools } from './store.js';
 import { drawingsDb, userLocalStorage, currentUser } from '../../account/household.js';
+import { keepPicturesInStep } from '../../account/pictures.js';
 
 // Each player in the household has their own drawings and tools.
 const mine = userLocalStorage();
@@ -96,5 +97,6 @@ function registerServiceWorker() {
 
 trapBack();
 registerServiceWorker();
-app.store = await openStore(drawingsDb());
+// Signed in, pictures also follow each player to their other devices.
+app.store = await keepPicturesInStep(await openStore(drawingsDb()), { onChange: () => app.refresh() });
 app.go('home');

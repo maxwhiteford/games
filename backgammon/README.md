@@ -3,7 +3,7 @@
 Backgammon for ages 10 and up, at `/backgammon/` on the games site.
 
 - **Play the computer.** It plays at your rating, from level 1 to 6, as in Chess: win and it gets stronger. Works offline; the result is added to your rating when you are next online.
-- **Two players, this device.** Two people take turns on one phone or tablet. These games are **not rated**: the device can't tell who the second person really is, so a rating would mean nothing. They stay on the device, which keeps a running score (points) for each pair of names. They can be resumed, and work offline.
+- **Two players, this device.** Two people take turns on one phone or tablet. Each seat is one of the household's players or someone else, by name. A game between two of the household's players, on a signed-in device, **counts towards both their ratings**; with anyone else it isn't rated. The device keeps a running score (points) for each pair of names. Games can be resumed, and work offline (a rated result is sent once back online).
 - **Play a friend online.** You get a link to send; the first person to open it plays you live on their own device. Rated when both players are signed in to a household. The server rolls the dice and checks every move, so neither player can cheat.
 - **How to play.** An illustrated guide (`js/guide.js`) for people who have never played: the board, moving, doubles, hitting, the bar, blocking, bearing off, scoring, the cube, and tips.
 - **The doubling cube** is optional, chosen when a game starts (off by default). Games are single games: a win scores 1, a gammon 2 and a backgammon 3, times the cube.
@@ -33,5 +33,5 @@ Ratings are separate (the `bg_ratings` table): everyone starts at 800, and the E
 
 ## What is saved where
 
-- **On the device** (`localStorage`, keys starting `backgammon.v1.`): the player, a game against the computer and a game on this device that are still in progress, the running scores of games on this device, and finished games against the computer waiting to be uploaded.
+- **On the device** (`localStorage`, keys starting `backgammon.v1.`): the player, a game against the computer and a game on this device that are still in progress, the running scores of games on this device, and finished rated games waiting to be uploaded. Signed in, these follow the player to their other devices (see `../account/README.md`).
 - **On the server** (D1): ratings, finished rated games (and games with friends still in progress, so they can be rejoined from the home screen) and the leaderboard.

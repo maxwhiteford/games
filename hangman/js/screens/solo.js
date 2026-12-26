@@ -5,12 +5,17 @@ import { TOPICS, LEVELS, pickWord } from '../words.js';
 import { newId } from '../store.js';
 import * as E from '../engine.js';
 import { soloStreaks } from '../stats.js';
+import { currentUser } from '../../../account/household.js';
 
 const TOPIC_CHOICES = [...TOPICS, { id: 'surprise', label: 'Surprise me' }];
 
 export function soloSetup(app, params) {
   const { store } = app;
   const recent = store.recentPlayers();
+  // Whoever is playing on this device, even before their first word here
+  // (unless they still have a made-up name, like "Player 1").
+  const me = currentUser().name.trim().replace(/\s+/g, ' ').slice(0, 16);
+  if (me && !/^Player \d+$/.test(me) && !recent.some((p) => p.name.toLowerCase() === me.toLowerCase())) recent.unshift({ id: 'me', name: me, color: recent.length % 6 });
   const s = params;
   if (!s.ready) {
     Object.assign(s, {
@@ -48,6 +53,7 @@ export function soloSetup(app, params) {
 
   function go() {
     let player = picked;
+    if (s.who === 'me') player = store.playerByName(me);
     if (s.who === 'new') {
       const name = s.name.trim();
       if (!name) {

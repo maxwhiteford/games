@@ -442,6 +442,7 @@ export function draw(app, { id } = {}) {
       meta = { id: newId(), createdAt: now, updatedAt: now, ...sizeFor(window.innerWidth, window.innerHeight), colours: [] };
       setStatus(app.store.saved ? 'new' : 'memory');
     }
+    app.store.editing = meta.id; // left alone by syncing until it is closed
     for (const c of [main, live]) { c.width = meta.width; c.height = meta.height; }
     base = makeCanvas(meta.width, meta.height);
     scratch = makeCanvas(meta.width, meta.height);
@@ -473,6 +474,8 @@ export function draw(app, { id } = {}) {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', save);
       await save();
+      // Closed: now it can be sent to (or fetched from) the household's other devices.
+      if (app.store.editing === meta?.id) { app.store.editing = null; app.store.sync?.(); }
       // iPhones and iPads hold on to canvas memory, so give it back straight away.
       for (const c of [main, live, base, scratch]) if (c) { c.width = 0; c.height = 0; }
     },

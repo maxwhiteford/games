@@ -113,6 +113,47 @@ async function handleApi(request, env, path) {
     return json({ player: await getPlayer(env, player.id) });
   }
 
+  // A finished game between two of the signed-in household's players on one
+  // device. It counts towards both ratings, as a game online would. Sending
+  // the same game twice only counts it once.
+  if (path === '/game/local/finish' && request.method === 'POST') {
+    const b = await request.json(); // { gameId, players: [id, id], winner, points, kind, cube, turns }
+    const ids = Array.isArray(b.players) ? b.players : [];
+    if (!isId(b.gameId) || ids.length !== 2 || !ids.every(isId) || ids[0] === ids[1]) return json({ error: 'bad players' }, 400);
+    const session = await getSession(request, env);
+    if (!session) return forbidden();
+    for (const id of ids) {
+      if ((await actingAs(request, env, id, session)).status !== 'member') return forbidden();
+    }
+    const [pa, pb] = [await ensurePlayer(env, ids[0]), await ensurePlayer(env, ids[1])];
+    const winner = b.winner === 1 ? 1 : 0;
+    const sa = winner === 0 ? 1 : 0;
+    const points = Math.min(192, Math.max(1, Math.floor(Number(b.points)) || 1));
+    const kind = KINDS.has(b.kind) ? b.kind : 'single';
+    const ua = updateRating(pa, pb.rating, sa);
+    const ub = updateRating(pb, pa.rating, 1 - sa);
+    const t = Date.now();
+    const res = await env.DB.prepare(
+      `INSERT INTO bg_games (id, mode, p0_id, p1_id, p0_name, p1_name, winner, kind, points, cube, turns,
+         p0_before, p1_before, p0_after, p1_after, created_at, updated_at, finished_at)
+       VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO NOTHING`
+    ).bind(
+      b.gameId, pa.id, pb.id, pa.display_name, pb.display_name, winner, kind, points, b.cube ? 1 : 0,
+      Math.floor(Number(b.turns)) || 0, pa.rating, pb.rating, ua.rating, ub.rating, t, t, t
+    ).run();
+    if (res.meta && res.meta.changes > 0) {
+      await env.DB.batch([
+        recordFor(env, pa.id, { rating: ua.rating, rd: ua.rd, won: sa === 1, points }),
+        recordFor(env, pb.id, { rating: ub.rating, rd: ub.rd, won: sa === 0, points }),
+      ]);
+    }
+    // Each player's rating now, and before this game (as the server saw it).
+    const row = await env.DB.prepare('SELECT p0_before, p1_before FROM bg_games WHERE id = ?').bind(b.gameId).first();
+    const now = [await getPlayer(env, pa.id), await getPlayer(env, pb.id)];
+    return json({ players: now.map((p, i) => ({ ...p, before: i ? row.p1_before : row.p0_before })) });
+  }
+
   // A new game with a friend. Returns the id used in the link. Anyone can,
   // guests included: who is playing is checked when they join.
   if (path === '/room' && request.method === 'POST') {

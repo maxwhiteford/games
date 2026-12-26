@@ -3,6 +3,7 @@
 import { startOffline } from '../../shared/offline.js';
 import { createStore, newId } from './store.js';
 import { userLocalStorage, currentUser } from '../../account/household.js';
+import { syncAtStart } from '../../account/sync.js';
 import { createSound } from './sound.js';
 import { h, icon, tabletQuery } from './ui.js';
 import * as M from './modes.js';
@@ -11,6 +12,8 @@ import { SCREENS } from './screens/index.js';
 
 const root = document.getElementById('app');
 // Each player in the household has their own settings, players and scores.
+// Signed in, first fetch this player's latest saves from their other devices.
+await syncAtStart('hangman.v1');
 const store = createStore(userLocalStorage());
 let settings = store.settings();
 

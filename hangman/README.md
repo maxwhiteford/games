@@ -1,7 +1,7 @@
 # Hangman
 
 A guess-the-word game for 8–10 year olds. Play on your own or pass one phone or tablet around with friends.
-There are no accounts. Everything is saved in the browser on this device, and the game works offline once it has loaded.
+Everything is saved in the browser on this device, separately for each of the household's players, and the game works offline once it has loaded. When the household is signed in, it follows each player to their other devices (see `../account/README.md`). The household's players are offered as quick picks when playing with friends.
 
 ## How it is built
 

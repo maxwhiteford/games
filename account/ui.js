@@ -43,6 +43,35 @@ export async function whoSheet({ reload = true } = {}) {
   return null;
 }
 
+// One seat in a game played on this device: one of the household's players,
+// or someone else, by name. `value()` gives { id, name }, with id null for
+// someone else (their games aren't rated and are saved for nobody).
+export function playerSlot({ id = null, name = '', label }) {
+  const list = users();
+  const known = list.some((u) => u.id === id);
+  const other = h('input.text-input', { maxlength: 20, value: known ? '' : name, placeholder: 'Their name', 'aria-label': `${label}: name` });
+  const select = h('select.text-input', { 'aria-label': label,
+    onchange: () => { show(); if (!select.value) other.focus(); } },
+  list.map((u) => h('option', { value: u.id }, u.name)),
+  h('option', { value: '' }, 'Someone else…'));
+  select.value = known ? id : '';
+  const show = () => { other.hidden = !!select.value; };
+  show();
+  return {
+    el: h('div.player-slot', select, other),
+    value() {
+      const u = list.find((x) => x.id === select.value);
+      return u ? { id: u.id, name: u.name } : { id: null, name: other.value.trim().slice(0, 20) };
+    },
+  };
+}
+
+// The household player to suggest for the next seat: the first one not
+// already seated.
+export function nextPlayer(taken) {
+  return users().find((u) => !taken.includes(u.id)) || null;
+}
+
 // Keeps the household up to date with the server in the background. If the
 // players changed (renamed, removed, or signed out elsewhere), `onChange`
 // runs; by default the page reloads when the current player is gone.
