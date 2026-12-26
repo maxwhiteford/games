@@ -23,7 +23,8 @@ const NOT_SERVED = [
   /(^|\/)(tests|tools|node_modules|\.git|\.wrangler)\//,
   /^chess\/(server|migrations)\//,
   /^backgammon\/server\//,
-  /LICENSE|OFL-.*\.txt$/,
+  /^words\/server\//,
+  /LICENSE|OFL-.*\.txt$|COPYRIGHT-.*\.txt$/,
 ];
 
 function walk(dir, out = []) {

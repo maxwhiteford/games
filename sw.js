@@ -2,7 +2,7 @@
 //
 // Opening any page installs this worker, which saves every game. They all
 // then open instantly and work with no connection (apart from the online
-// features of Chess and Backgammon: ratings and games with friends).
+// features of Chess, Backgammon and Word Tiles: ratings and games with friends).
 //
 // Each game has its own list of files and its own VERSION, and is saved in a
 // cache of its own. When you change a file, bump that game's VERSION here
@@ -13,7 +13,7 @@ const GAMES = {
   // The home page. Its folder is the site root.
   hub: {
     folder: '',
-    version: '2026-12-26-01',
+    version: '2026-12-26-02',
     files: [
       '', 'hub.css', 'manifest.webmanifest',
       'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -24,7 +24,7 @@ const GAMES = {
   // this worker. A change here is an update to every game.
   shared: {
     folder: 'shared/',
-    version: '2026-12-26-01',
+    version: '2026-12-26-02',
     files: ['ui.css', 'ui.js', 'offline.js', 'fonts/nunito-latin-wght-normal.woff2'],
   },
   sudoku: {
@@ -64,6 +64,15 @@ const GAMES = {
       'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
+  words: {
+    folder: 'words/',
+    version: '2026-12-26-01',
+    files: [
+      '', 'css/app.css', 'words.txt',
+      'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',
+      'icons/favicon.svg', 'icons/icon-192.png',
+    ],
+  },
   hangman: {
     folder: 'hangman/',
     version: '2026-12-25-01',
@@ -94,9 +103,9 @@ const GAMES = {
   },
 };
 
-// Chess and Backgammon talk to their servers for ratings and friend games:
-// never cache those.
-const BYPASS = ['chess/api/', 'chess/ws/', 'backgammon/api/', 'backgammon/ws/'];
+// Chess, Backgammon and Word Tiles talk to their servers for ratings and
+// friend games: never cache those.
+const BYPASS = ['chess/api/', 'chess/ws/', 'backgammon/api/', 'backgammon/ws/', 'words/ws/'];
 
 // ---------- Where things are ----------
 

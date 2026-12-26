@@ -63,3 +63,9 @@
 
 /backgammon/index.html
   Cache-Control: no-store
+
+/words/
+  Cache-Control: no-store
+
+/words/index.html
+  Cache-Control: no-store
