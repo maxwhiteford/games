@@ -1,4 +1,4 @@
-# The whole games site: static games plus the Chess and Backgammon servers, as one Worker.
+# The whole games site: static games plus the Chess, Backgammon and Word Tiles servers, as one Worker.
 name = "games"
 main = "worker.js"
 compatibility_date = "2026-12-01"
@@ -36,3 +36,13 @@ class_name = "BackgammonRoom"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["BackgammonRoom"]
+
+# Word Tiles: one Durable Object per live game with a friend. No database:
+# online word games are not rated.
+[[durable_objects.bindings]]
+name = "WORDS_ROOM"
+class_name = "WordsRoom"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["WordsRoom"]

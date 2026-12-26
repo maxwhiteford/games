@@ -22,6 +22,11 @@ chess/README.md
 backgammon/server
 backgammon/README.md
 
+# Word Tiles server code and the script that builds its word list
+words/server
+words/tools
+words/README.md
+
 # Per-game tooling
 **/package.json
 **/tests

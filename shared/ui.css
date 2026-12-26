@@ -52,6 +52,7 @@
   --nonogram: #0E8C6E;
   --chess: #A9671E;
   --backgammon: #A8364A;
+  --words: #6A4BC4;
   --young: #7B5CF0;        /* grape, from the ages 4–9 games */
 
   --radius: 12px;
@@ -96,6 +97,7 @@
     --nonogram: #34C09B;
     --chess: #D9964A;
     --backgammon: #E87B8C;
+    --words: #A994F0;
     --young: #9E86FF;
 
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px -8px rgba(0, 0, 0, 0.6);

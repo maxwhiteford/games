@@ -52,7 +52,7 @@ async function until(page, check, { timeout = 30000 } = {}) {
 test('the hub links to every game, and every game loads', async () => {
   const { context, page, errors } = await open('/');
   const links = await page.locator('a.tile').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-  assert.deepEqual(links, ['./sudoku/', './nonogram/', './chess/', './backgammon/', './hangman/', './drawing/']);
+  assert.deepEqual(links, ['./sudoku/', './nonogram/', './chess/', './backgammon/', './words/', './hangman/', './drawing/']);
   for (const href of links) {
     const res = await page.goto(new URL(href, BASE + '/').href, { waitUntil: 'networkidle' });
     assert.equal(res.status(), 200, href);
@@ -63,7 +63,7 @@ test('the hub links to every game, and every game loads', async () => {
 
 test('server files are not served as assets', async () => {
   const { context, page } = await open('/');
-  for (const path of ['/worker.js', '/wrangler.toml', '/package.json', '/chess/server/index.js', '/chess/migrations/0001_init.sql', '/backgammon/server/room.js', '/backgammon/package.json', '/tests/site.e2e.mjs']) {
+  for (const path of ['/worker.js', '/wrangler.toml', '/package.json', '/chess/server/index.js', '/chess/migrations/0001_init.sql', '/backgammon/server/room.js', '/backgammon/package.json', '/words/server/room.js', '/words/tools/build-words.py', '/words/package.json', '/tests/site.e2e.mjs']) {
     const res = await page.request.get(BASE + path);
     assert.equal(res.status(), 404, path);
   }
@@ -176,7 +176,7 @@ test('opening one game saves every game for offline play', async () => {
   const { context, page, errors } = await open('/sudoku/', { serviceWorkers: 'allow' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
   // One cache per game, plus the hub and the shared files.
-  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 8);
+  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 9);
 
   await context.setOffline(true);
   const checks = {
@@ -185,6 +185,7 @@ test('opening one game saves every game for offline play', async () => {
     '/nonogram/': 'a.puzzle-card',
     '/chess/': 'text=Play the computer',
     '/backgammon/': 'text=Two players, this device',
+    '/words/': 'text=Players on this device',
     '/hangman/': 'text=Play on my own',
     '/drawing/': 'text=New drawing',
   };
@@ -192,6 +193,13 @@ test('opening one game saves every game for offline play', async () => {
     await page.goto(BASE + path);
     await page.locator(selector).first().waitFor({ timeout: 10000 });
   }
+  // Word Tiles' word list is saved too: a game against the computer works offline.
+  await page.goto(BASE + '/words/');
+  await page.getByRole('button', { name: /Play the computer/ }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.locator('.rack .rt').first().waitFor();
+  await page.getByRole('button', { name: 'Show me a good move' }).click();
+  await page.locator('.wboard .tile.new').first().waitFor({ timeout: 15000 });
   // Without its slash, a game's address still opens it offline.
   await page.goto(BASE + '/nonogram');
   await page.locator('a.puzzle-card').first().waitFor();
@@ -215,13 +223,13 @@ test('an old per-game worker removes itself and its saved files', async () => {
     return regs.length === 1 && regs[0].scope === location.origin + '/' && !keys.some((k) => k.startsWith('nonogram-'));
   }, { timeout: 15000 });
   // The site's own saved games are untouched.
-  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 8);
+  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 9);
   await context.close();
 });
 
 test('every page installs the same app, "Games"', async () => {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
-  for (const path of ['/', '/sudoku/', '/nonogram/', '/chess/', '/backgammon/', '/hangman/', '/drawing/']) {
+  for (const path of ['/', '/sudoku/', '/nonogram/', '/chess/', '/backgammon/', '/words/', '/hangman/', '/drawing/']) {
     const page = await context.newPage();
     await page.goto(BASE + path, { waitUntil: 'networkidle' });
     const cdp = await context.newCDPSession(page);
@@ -233,7 +241,7 @@ test('every page installs the same app, "Games"', async () => {
     if (path === '/') {
       const manifest = JSON.parse((await page.request.get(url).then((r) => r.text())));
       assert.equal(manifest.name, 'Games');
-      assert.deepEqual(manifest.shortcuts.map((s) => s.url), ['./sudoku/', './nonogram/', './chess/', './backgammon/', './hangman/', './drawing/']);
+      assert.deepEqual(manifest.shortcuts.map((s) => s.url), ['./sudoku/', './nonogram/', './chess/', './backgammon/', './words/', './hangman/', './drawing/']);
       for (const s of manifest.shortcuts) assert.equal((await page.request.get(new URL(s.icons[0].src, url).href)).status(), 200, s.name);
     }
     await page.close();
@@ -367,6 +375,204 @@ test('Backgammon: the guide explains the game with diagrams', async () => {
   await page.getByRole('link', { name: 'Bearing off' }).click();
   await page.getByRole('button', { name: 'Play the computer' }).click();
   await page.getByRole('button', { name: 'Start' }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// ---------- Word Tiles ----------
+
+const wordsDir = new URL('../words/', import.meta.url);
+let wordTools = null;
+async function words() {
+  if (!wordTools) {
+    const { readFileSync } = await import('node:fs');
+    const E = await import(new URL('js/engine.js', wordsDir));
+    const AI = await import(new URL('js/ai.js', wordsDir));
+    const list = E.parseWords(readFileSync(new URL('words.txt', wordsDir), 'utf8'));
+    wordTools = { E, AI, trie: AI.buildTrie(AI.vocabulary(list, 3)) };
+  }
+  return wordTools;
+}
+
+// The letters on the rack shown, read from the page ('?' for a blank).
+const rackLetters = (page) => page.locator('.rack .rt:not(.gone)').evaluateAll((els) => els.map((b) => {
+  const l = b.querySelector('.tl')?.textContent || '';
+  return l ? l.toLowerCase() : '?';
+}));
+
+// Finds a play without blanks for this rack on an empty board.
+async function firstPlay(rack) {
+  const { E, AI, trie } = await words();
+  const plays = AI.findPlays(new Array(E.CELLS).fill(null), rack, trie).filter((p) => p.placements.every((t) => !t.b));
+  plays.sort((a, b) => a.placements.length - b.placements.length);
+  return plays[0];
+}
+
+// Puts tiles on the board by tapping a rack tile, then a square.
+async function placeTiles(page, placements) {
+  for (const t of placements) {
+    await page.locator('.rack .rt:not(.gone)', { has: page.locator(`.tl:text-is("${t.l.toUpperCase()}")`) }).first().click();
+    await page.locator(`.wboard .sq[data-i="${t.i}"]`).click();
+  }
+}
+
+async function setRack(page, key, seat, letters) {
+  await page.evaluate(([key, seat, letters]) => {
+    const s = JSON.parse(localStorage.getItem(key));
+    s.game.racks[seat] = letters;
+    localStorage.setItem(key, JSON.stringify(s));
+  }, [key, seat, letters]);
+  await page.reload();
+  await page.locator('.rack .rt').first().waitFor();
+}
+
+test('Word Tiles: play the computer by tapping and dragging, and it answers', async () => {
+  const { context, page, errors } = await open('/words/');
+  await page.getByRole('button', { name: /Play the computer/ }).click();
+  await page.getByRole('radio', { name: 'Easy' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.locator('.rack .rt').first().waitFor();
+  // You always start against the computer. Give yourself known tiles.
+  await setRack(page, 'words.v1.ai', 0, ['c', 'a', 't', 's', 'x', 'q', 'z']);
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+
+  // Off the star is not allowed.
+  await placeTiles(page, [{ l: 'c', i: 0 }, { l: 'a', i: 1 }]);
+  await page.locator('.wstatus', { hasText: 'star' }).waitFor();
+  assert.ok(await play.isDisabled());
+  await page.getByRole('button', { name: 'Take back your tiles' }).click();
+
+  // CAT through the star, then drag the S on the end.
+  await placeTiles(page, [{ l: 'c', i: 83 }, { l: 'a', i: 84 }, { l: 't', i: 85 }]);
+  await page.locator('.wstatus', { hasText: 'CAT · 10 points' }).waitFor();
+  const from = await page.locator('.rack .rt:not(.gone)', { has: page.locator('.tl:text-is("S")') }).boundingBox();
+  const to = await page.locator('.wboard .sq[data-i="86"]').boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.locator('.wstatus', { hasText: 'CATS · 12 points' }).waitFor();
+  await play.click();
+
+  await page.locator('.wstatus', { hasText: /The computer (played|swapped|passed)/ }).waitFor({ timeout: 20000 });
+  assert.equal(await page.locator('.pscore').first().locator('b').innerText(), '12');
+  assert.equal(await page.locator('.moves .mv').count(), 2);
+  // It is saved: a reload picks the game up again.
+  await page.reload();
+  await page.locator('.moves .mv').nth(1).waitFor();
+  assert.equal(await page.locator('.rack .rt').count(), 7);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Word Tiles: people on this device only see their own tiles', async () => {
+  const { context, page, errors } = await open('/words/');
+  await page.getByRole('button', { name: /Players on this device/ }).click();
+  await page.getByRole('radio', { name: '2 players' }).click();
+  await page.getByRole('textbox', { name: 'Player 1’s name' }).fill('Ann');
+  await page.getByRole('textbox', { name: 'Player 2’s name' }).fill('Ben');
+  await page.getByRole('button', { name: 'Start' }).click();
+
+  // Ann's tiles are hidden until she asks to see them.
+  await page.getByRole('button', { name: 'Show Ann’s tiles' }).click();
+  await setRack(page, 'words.v1.local', 0, ['d', 'o', 'g', 'e', 'e', 'e', 'e']);
+  await placeTiles(page, [{ l: 'd', i: 84 }, { l: 'o', i: 85 }, { l: 'g', i: 86 }]);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+
+  // Now the tiles are covered for Ben.
+  await page.locator('.cover', { hasText: 'Ann played DOG for 12 points. Pass the device to Ben.' }).waitFor();
+  assert.ok(await page.locator('.rack-wrap.covered').isVisible());
+  assert.ok(await page.locator('.wboard .sq[data-i="84"]').evaluate((el) => !el.disabled));
+  await page.getByRole('button', { name: 'Show Ben’s tiles' }).click();
+  await page.locator('.wstatus', { hasText: 'Ben, your turn' }).waitFor();
+
+  // Ben ends the game: Ann wins, and the result is kept on this device.
+  await page.getByRole('button', { name: /More/ }).click();
+  await page.getByRole('button', { name: 'End game' }).click();
+  await page.locator('dialog.sheet .btn.danger', { hasText: 'End game' }).click();
+  await page.locator('dialog.sheet', { hasText: 'Ann won.' }).waitFor();
+  await page.getByRole('button', { name: 'Home' }).click();
+  await page.locator('.row', { hasText: 'Ann 12 · Ben 0' }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Word Tiles: two friends play live, and the server checks every move', async () => {
+  const a = await open('/words/');
+  await a.page.getByRole('button', { name: /Play a friend online/ }).click();
+  await a.page.getByText('Send this link to a friend').waitFor();
+  const link = await a.page.getByRole('textbox', { name: 'Link to the game' }).inputValue();
+
+  const b = await open('/words/');
+  await b.page.goto(link);
+  for (const o of [a, b]) await o.page.locator('.rack .rt').first().waitFor({ timeout: 15000 });
+
+  // Whoever's turn it is makes a word with their own tiles.
+  // The server tosses for who starts: one page asks for a word, the other waits.
+  const starting = (o) => o.page.locator('.wstatus', { hasText: 'Make a word' });
+  for (let i = 0; i < 60 && !(await starting(a).count()) && !(await starting(b).count()); i++) await a.page.waitForTimeout(250);
+  const mover = (await starting(a).count()) ? a : b;
+  const other = mover === a ? b : a;
+  await other.page.locator('.wstatus', { hasText: 'Waiting for' }).waitFor();
+  const p = await firstPlay(await rackLetters(mover.page));
+  if (p) {
+    await placeTiles(mover.page, p.placements);
+    await mover.page.getByRole('button', { name: 'Play', exact: true }).click();
+    // The other player sees it, and it's their turn.
+    await other.page.locator('.moves .mv', { hasText: p.words[0].toUpperCase() }).waitFor();
+    assert.equal(await other.page.locator('.wboard .tile').count(), p.placements.length);
+  } else {
+    // A rack with no word at all (rare): swap two tiles instead.
+    await mover.page.getByRole('button', { name: /More/ }).click();
+    await mover.page.getByRole('button', { name: 'Swap tiles' }).click();
+    await mover.page.locator('.swap-rack .rt').nth(0).click();
+    await mover.page.locator('.swap-rack .rt').nth(1).click();
+    await mover.page.getByRole('button', { name: 'Swap 2' }).click();
+    await other.page.locator('.moves .mv', { hasText: 'swapped 2 tiles' }).waitFor();
+  }
+  await other.page.locator('.wstatus', { hasText: 'Your turn' }).waitFor();
+
+  // The server refuses a move the page would never send: a word that isn't one.
+  const refusal = await other.page.evaluate(async () => {
+    const room = location.hash.split('/')[1];
+    const ws = new WebSocket(`ws://${location.host}/words/ws/${room}?playerId=${JSON.parse(localStorage.getItem('words.v1.id'))}&name=x`);
+    const next = (type) => new Promise((resolve) => ws.addEventListener('message', function on(e) {
+      const m = JSON.parse(e.data);
+      if (m.type === type) { ws.removeEventListener('message', on); resolve(m); }
+    }));
+    const { game, seat } = await next('state');
+    const filled = game.board.findIndex(Boolean);
+    const free = [filled + 13, filled + 26].filter((i) => i < 169 && !game.board[i]);
+    const letters = game.racks[seat].filter((l) => l !== '?').slice(0, free.length);
+    ws.send(JSON.stringify({ type: 'play', placements: free.slice(0, letters.length).map((i, k) => ({ i, l: 'q', b: false })) }));
+    const err = await next('error');
+    ws.close();
+    return err.message;
+  });
+  assert.match(refusal, /not in the word list|not on your rack|join|gaps/);
+  assert.equal(await other.page.locator('.moves .mv').count(), 1, 'nothing changed');
+
+  // The other player resigns; the first player wins.
+  await other.page.getByRole('button', { name: /More/ }).click();
+  await other.page.getByRole('button', { name: 'Resign', exact: true }).click();
+  await other.page.locator('dialog.sheet .btn.danger', { hasText: 'Resign' }).click();
+  await mover.page.locator('dialog.sheet', { hasText: 'You won!' }).waitFor();
+  assert.deepEqual([...a.errors, ...b.errors], []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('Word Tiles: the guide explains the game with diagrams', async () => {
+  const { context, page, errors } = await open('/words/#guide');
+  await page.getByRole('heading', { name: 'How to play' }).waitFor();
+  assert.equal(await page.locator('.guide-section').count(), 10);
+  assert.ok(await page.locator('.diagram').count() >= 4);
+  assert.equal(await page.locator('.value-table .tile').count(), 26);
+  const credit = await page.locator('.credit a').getAttribute('href');
+  assert.equal((await page.request.get(new URL(credit, page.url()).href)).status(), 200);
+  await page.getByRole('button', { name: 'Play the computer' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.locator('.rack .rt').first().waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });

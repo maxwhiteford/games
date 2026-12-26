@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#6A4BC4"/>
+  <g font-family="Nunito, ui-rounded, system-ui, sans-serif" font-weight="900">
+    <rect x="9" y="12" width="26" height="26" rx="4" fill="#FFFCF4"/>
+    <text x="22" y="32.5" font-size="19" text-anchor="middle" fill="#1D2B53">W</text>
+    <rect x="29" y="27" width="26" height="26" rx="4" fill="#FFF0B8"/>
+    <text x="42" y="47.5" font-size="19" text-anchor="middle" fill="#1D2B53">T</text>
+  </g>
+</svg>
