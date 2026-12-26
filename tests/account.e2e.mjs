@@ -260,3 +260,111 @@ test('a password reset by hand signs every device out and asks for a new passwor
   assert.deepEqual(a.errors, []);
   await a.context.close();
 });
+
+// ---------- Saved games kept in step between devices ----------
+
+// Two browsers signed in to the same new household, as its one player.
+async function twoDevices() {
+  const a = await open('/account/', { width: 430 });
+  const username = await createHousehold(a.page, { name: 'Hal' });
+  const b = await open('/account/', { width: 430 });
+  await signIn(b.page, username);
+  await b.page.getByRole('heading', { name: username }).waitFor();
+  return { a, b, username };
+}
+
+// Waits until the server has a saved key for the household (sent a few
+// seconds after a save, or when the page is left).
+async function onServer(page, game, key, check = (v) => v != null) {
+  const end = Date.now() + 20000;
+  for (;;) {
+    const { items } = await (await page.request.get(BASE + '/account/api/data?since=0')).json();
+    const it = items.find((x) => x.game === game && x.key === key);
+    if (it && check(JSON.parse(it.value))) return JSON.parse(it.value);
+    if (Date.now() > end) throw new Error(`${game} ${key} never reached the server`);
+    await page.waitForTimeout(500);
+  }
+}
+
+const sudokuCell = (page, i) => page.locator('.board .cell').nth(i);
+const firstEmpty = (page) => page.locator('.board .cell').evaluateAll((cs) => cs.findIndex((c) => !/given/.test(c.getAttribute('aria-label')) && /empty/.test(c.getAttribute('aria-label'))));
+
+test('a Sudoku started on one device carries on on another', async () => {
+  const { a, b } = await twoDevices();
+  await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  await a.page.getByRole('button', { name: /^Easy/ }).click();
+  const i = await firstEmpty(a.page);
+  await sudokuCell(a.page, i).click();
+  await a.page.getByRole('button', { name: '7', exact: true }).click();
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' }); // leaving sends it
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[i] === 7);
+
+  await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  assert.equal(await b.page.locator('dialog[open]').count(), 0, 'no level picker: the game carries on');
+  assert.match(await sudokuCell(b.page, i).getAttribute('aria-label'), /7/);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('a game changed on two devices out of step asks which to keep', async () => {
+  const { a, b } = await twoDevices();
+  await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  await a.page.getByRole('button', { name: /^Easy/ }).click();
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'sudoku.v1', 'current');
+  await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+
+  // Both play the same square while offline: A puts a 3, B a 5.
+  const i = await firstEmpty(a.page);
+  for (const [o, d] of [[a, '3'], [b, '5']]) {
+    await o.context.setOffline(true);
+    await sudokuCell(o.page, i).click();
+    await o.page.getByRole('button', { name: d, exact: true }).click();
+  }
+  await a.context.setOffline(false);
+  await a.page.reload({ waitUntil: 'networkidle' });
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[i] === 3);
+  await b.context.setOffline(false);
+  await b.page.reload();
+  const ask = b.page.locator('dialog', { hasText: 'Which Sudoku game?' });
+  await ask.waitFor();
+  await ask.getByRole('button', { name: 'Keep the other device’s' }).click();
+  await b.page.waitForFunction((n) => /\b3\b/.test(document.querySelectorAll('.board .cell')[n]?.getAttribute('aria-label')), i, { timeout: 15000 });
+  assert.deepEqual(a.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('Chess against the computer resumes on another device, and settings follow the player', async () => {
+  const { a, b } = await twoDevices();
+  await a.page.goto(BASE + '/chess/', { waitUntil: 'networkidle' });
+  await a.page.getByRole('button', { name: /Play the computer/ }).click();
+  await a.page.getByRole('button', { name: /White/ }).click();
+  await a.page.click('[data-sq="e2"]');
+  await a.page.click('[data-sq="e4"]');
+  await a.page.waitForFunction(() => document.querySelectorAll('.moves .mv')[1]?.textContent, null, { timeout: 15000 });
+  await a.page.goto(BASE + '/nonogram/', { waitUntil: 'networkidle' });
+  await a.page.getByRole('button', { name: 'Menu' }).click();
+  await a.page.locator('dialog').getByRole('button', { name: /Settings/ }).click();
+  const timer = a.page.locator('dialog').getByRole('checkbox').last();
+  const wasOn = await timer.isChecked();
+  await timer.click();
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'chess.v1', 'ai', (g) => /e4/.test(g.pgn));
+  await onServer(a.page, 'nonogram.v1', 'settings');
+
+  await b.page.goto(BASE + '/chess/', { waitUntil: 'networkidle' });
+  await b.page.getByRole('button', { name: 'Resume' }).click();
+  await b.page.locator('.moves .mv', { hasText: 'e4' }).waitFor();
+  await b.page.goto(BASE + '/nonogram/', { waitUntil: 'networkidle' });
+  await b.page.getByRole('button', { name: 'Menu' }).click();
+  await b.page.locator('dialog').getByRole('button', { name: /Settings/ }).click();
+  assert.equal(await b.page.locator('dialog').getByRole('checkbox').last().isChecked(), !wasOn);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});

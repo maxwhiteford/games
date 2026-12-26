@@ -11,6 +11,7 @@
 import { h, icon, sheet, toast, confirm, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, currentUser } from '../../account/household.js';
 import { userChip, keepFresh } from '../../account/ui.js';
+import { syncAtStart } from '../../account/sync.js';
 import * as E from './engine.js';
 import { BoardView, tile } from './board.js';
 import { LEVELS } from './ai.js';
@@ -18,6 +19,8 @@ import { renderGuide } from './guide.js';
 
 // Each player in the household has their own games and records.
 const store = userStorage('words.v1');
+// Signed in: first fetch this player's latest saves from their other devices.
+await syncAtStart('words.v1');
 const app = document.getElementById('app');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

@@ -17,6 +17,7 @@
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
 import { userChip, keepFresh } from '../../account/ui.js';
+import { syncAtStart } from '../../account/sync.js';
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { BoardView } from './board.js';
 import * as E from './engine.js';
@@ -24,6 +25,8 @@ import { chooseTurn, shouldDouble, shouldTake, strengthFromRating, BEST } from '
 import { renderGuide } from './guide.js';
 
 const store = userStorage('backgammon.v1');
+// Signed in: first fetch this player's latest saves from their other devices.
+await syncAtStart('backgammon.v1');
 const app = document.getElementById('app');
 const DEFAULT_RATING = 800;
 const COLOUR = ['White', 'Black'];

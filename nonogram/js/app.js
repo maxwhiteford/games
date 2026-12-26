@@ -6,11 +6,14 @@
 import { h, icon, sheet, confirm, formatTime, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, currentUser } from '../../account/household.js';
 import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
+import { syncAtStart } from '../../account/sync.js';
 import * as G from './game.js';
 import { PACKS } from './puzzles.js';
 
 // Each player in the household has their own games and settings.
 const store = userStorage('nonogram.v1');
+// Signed in: first fetch this player's latest saves from their other devices.
+await syncAtStart('nonogram.v1');
 const settings = {
   autoCross: false,     // cross out the rest of a line once it matches its clues
   showMistakes: false,  // show wrong squares in red straight away

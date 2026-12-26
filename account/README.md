@@ -11,7 +11,17 @@ Who is playing, on every game on the site, and household accounts. The page is a
 - **Signing in on a device that already has players** asks what to do with each one: add them to the household, treat them as one of the household's players (their saved games move across), or leave them on the device.
 - **Signing out** leaves the device with a fresh player of its own. The household's saved games stay on the device for the next sign in.
 
-Saved games themselves stay on each device for now. Keeping them in step between devices comes next.
+## Saved games on every device
+
+Signed in, each player's saved games in **Sudoku, Nonogram, Chess, Backgammon and Word Tiles** follow them to every device in the household: a game in progress carries on where it was left, and settings, stats, best times and records are the same everywhere. (Hangman and Drawing still keep theirs on each device.)
+
+- **When:** as a game opens (it waits a moment for the latest copy, never long), about ten seconds after it saves, when the page is left or hidden, and when it comes back online. Offline, everything is saved on the device and sent later.
+- **Played on two devices while out of step:** counts add up (games played and won on both), best times and scores keep the best, lists of puzzles solved and past results are joined, and a changed setting wins over an unchanged one. Two *different* games in progress of the same kind (one Sudoku on the phone, another on the tablet) can't be joined, so the player is asked which to keep.
+- **A game open on screen** when a newer copy arrives from another device stops saving at once and reloads, so the older copy can't be saved over the newer one.
+- **Kept on the device:** Chess and Backgammon results waiting to be added to a rating, and the cached rating itself (the server has the real one).
+- **Joining two players** (signing in on a device whose player turns out to be one of the household's) combines their saves the same way.
+
+The rules for each saved key are in `sync-rules.js`; anything a game saves that isn't listed there stays on the device.
 
 ## Security
 
@@ -37,14 +47,18 @@ It prints a temporary password to pass on, signs the household out everywhere, a
 | Path | What it is |
 | --- | --- |
 | `household.js` | The household on this device: its players, who is playing, each player's saved data (`u.<player id>.<game key>` in localStorage, and the IndexedDB for Drawing), and the account API. Used by every game, in both styles, so it has no page code. |
-| `ui.js` | The player chip and the "Who's playing?" sheet, for the ages 10+ games. |
+| `ui.js` | The player chip and the "Who's playing?" sheet, for the ages 10+ games, and the "Which game?" question when two devices played different games. |
+| `sync.js` | Keeps saved games in step with the server: fetches what changed, merges, sends what changed here. Games call `syncAtStart('<game key>')` before reading their saves. |
+| `sync-rules.js` | Which saved keys each game keeps in step, and how two copies of each are merged. |
 | `index.html`, `app.js`, `account.css` | The household page. |
-| `server/` | The account API at `/account/api/…` (`index.js`), sessions and the player check used by Chess and Backgammon (`auth.js`), password hashing (`crypto.js`) and the tables (`schema.js`). |
+| `server/` | The account API at `/account/api/…` (`index.js`), sessions and the player check used by Chess and Backgammon (`auth.js`), password hashing (`crypto.js`), saved game data (`data.js`) and the tables (`schema.js`). |
 | `tests/` | Unit tests (`npm test`). The end-to-end tests are in `../tests/account.e2e.mjs`. |
 
 ## The database
 
-The tables are in the site's D1 database (`chess_db`) and are made on first use: `households`, `sessions` and `login_failures`. Players are rows of the existing `players` table, with two new columns, `household_id` and `deleted_at`. `../chess/migrations/0005_households.sql` has the same SQL for the record.
+The tables are in the site's D1 database (`chess_db`) and are made on first use: `households`, `sessions`, `login_failures` and `game_data`. Players are rows of the existing `players` table, with two new columns, `household_id` and `deleted_at`. `../chess/migrations/0005_households.sql` and `0006_game_data.sql` have the same SQL for the record.
+
+`game_data` holds one row per player, game and saved key, with the JSON as text (or empty once a game in progress has finished). Each write names the version it was based on and is refused if another device wrote first; that device then merges and writes again. A counter across the whole table lets a device ask only for what changed since it last looked. Limits: 50 keys a request, 200 KB a key, 2,000 keys a player. Removing a player, or deleting the household, deletes their saved data.
 
 ## The first time a device runs this
 
