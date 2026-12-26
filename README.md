@@ -4,11 +4,11 @@ A small set of browser games, served from one Cloudflare Worker.
 
 | Game | Folder | For | Saves to |
 |---|---|---|---|
-| Sudoku | `sudoku/` | 10 and up | this device |
-| Nonogram | `nonogram/` | 10 and up | this device |
-| Chess | `chess/` | 10 and up | the server (ratings, games with friends) and this device (games against the computer) |
-| Backgammon | `backgammon/` | 10 and up | the server (ratings, games with friends online) and this device (games against the computer and between two players on one device) |
-| Word Tiles | `words/` | 10 and up | this device (games online with a friend are held on the server while they last) |
+| Sudoku | `sudoku/` | 10 and up | this device, and the household's account when signed in |
+| Nonogram | `nonogram/` | 10 and up | this device, and the household's account when signed in |
+| Chess | `chess/` | 10 and up | the server (ratings, games with friends) and this device (games against the computer), kept in step through the household's account when signed in |
+| Backgammon | `backgammon/` | 10 and up | the server (ratings, games with friends online) and this device (games against the computer and between two players on one device), kept in step through the household's account when signed in |
+| Word Tiles | `words/` | 10 and up | this device, and the household's account when signed in (games online with a friend are held on the server while they last) |
 | Hangman | `hangman/` | 4 to 9 | this device |
 | Drawing | `drawing/` | 4 to 9 | this device |
 
@@ -16,7 +16,7 @@ The home page (`index.html`) asks who's playing, then lists the games in two gro
 
 ## Households and players
 
-Every device has a household of players, and every game saves separately for each player. A household can sign in to an account (one username and password, several players) to share its players between devices, keep Chess and Backgammon ratings on the server, and appear on the leaderboards. Signing in is optional: signed out, everything still works, with ratings kept on the device and online games unrated. See `account/README.md`, which also explains how to reset a password by hand (`npm run reset-password -- <username>`).
+Every device has a household of players, and every game saves separately for each player. A household can sign in to an account (one username and password, several players) to share its players and their saved games between devices (Hangman and Drawing still save on each device), keep Chess and Backgammon ratings on the server, and appear on the leaderboards. Signing in is optional: signed out, everything still works, with ratings kept on the device and online games unrated. See `account/README.md`, which also explains how to reset a password by hand (`npm run reset-password -- <username>`).
 
 ## Two styles
 
@@ -45,7 +45,7 @@ There is no build step anywhere. Every file in the repository is served as it is
     npm test                     # unit tests for every game (Node 20+)
     npm run test:e2e             # whole-site browser tests; needs `npm run dev` running
 
-`npm run test:e2e` uses Playwright with Chromium (`npx playwright install chromium`). It checks households (players kept apart on one device, signing in on a second device, the lockout, a password reset, and that nobody can play as another household's player), loads every game, solves a Sudoku and a Nonogram with hints, plays Chess against the computer and between two browsers, plays Backgammon against the computer, on one device and between two browsers, and plays Word Tiles the same three ways. Set `BASE_URL` to test a deployed copy. Hangman and Drawing also have their own browser tests: run `npm run e2e` in their folders.
+`npm run test:e2e` uses Playwright with Chromium (`npx playwright install chromium`). It checks households (players kept apart on one device, signing in on a second device, the lockout, a password reset, that nobody can play as another household's player, and saved games carrying on across two signed-in browsers, including the question when both played), loads every game, solves a Sudoku and a Nonogram with hints, plays Chess against the computer and between two browsers, plays Backgammon against the computer, on one device and between two browsers, and plays Word Tiles the same three ways. Set `BASE_URL` to test a deployed copy. Hangman and Drawing also have their own browser tests: run `npm run e2e` in their folders.
 
 ## Changing a game
 

@@ -82,13 +82,22 @@ export function setCurrentUser(id) {
 
 export const userPrefix = (id = currentUser().id) => `u.${id}.`;
 
+// Told about every save, so sync.js can send it on. And a way to stop all
+// saving while the page reloads to show what came from another device (the
+// game on screen would otherwise save its older copy over it).
+const writeHooks = new Set();
+let frozen = false;
+export const onWrite = (fn) => { writeHooks.add(fn); };
+export const freezeWrites = () => { frozen = true; };
+const wrote = (key) => { for (const fn of writeHooks) fn(key); };
+
 // Same as shared/ui.js storage(), but for the current user.
 export function userStorage(prefix, id = currentUser().id) {
   const key = (k) => `${userPrefix(id)}${prefix}.${k}`;
   return {
     get(k, fallback = null) { const v = ls.get(key(k)); return v == null ? fallback : v; },
-    set(k, value) { return ls.set(key(k), value); },
-    remove(k) { ls.remove(key(k)); },
+    set(k, value) { if (frozen) return false; const ok = ls.set(key(k), value); wrote(key(k)); return ok; },
+    remove(k) { if (frozen) return; ls.remove(key(k)); wrote(key(k)); },
   };
 }
 
@@ -98,8 +107,8 @@ export function userLocalStorage(id = currentUser().id) {
   const p = userPrefix(id);
   return {
     getItem: (k) => ls.raw(p + k),
-    setItem: (k, v) => { localStorage.setItem(p + k, v); },
-    removeItem: (k) => ls.remove(p + k),
+    setItem: (k, v) => { if (frozen) return; localStorage.setItem(p + k, v); wrote(p + k); },
+    removeItem: (k) => { if (frozen) return; ls.remove(p + k); wrote(p + k); },
   };
 }
 
@@ -110,14 +119,18 @@ export function drawingsDb(id = currentUser().id) {
 
 // Moves one user's data on this device to another id. With `onlyMissing`, a
 // key the target already has is left alone (used when two players turn out
-// to be the same person).
-export function moveUserData(fromId, toId, { onlyMissing = false } = {}) {
+// to be the same person), unless `merge(key, fromText, targetText)` returns
+// the text to keep instead.
+export function moveUserData(fromId, toId, { onlyMissing = false, merge = null } = {}) {
   if (fromId === toId) return;
   const from = userPrefix(fromId), to = userPrefix(toId);
   for (const k of ls.keys()) {
+    if (k.startsWith(`s.${fromId}.`)) { ls.remove(k); continue; } // sync.js's notes on the old player
     if (!k.startsWith(from)) continue;
     const target = to + k.slice(from.length);
-    if (!onlyMissing || ls.raw(target) == null) ls.setRaw(target, ls.raw(k));
+    const had = ls.raw(target);
+    if (!onlyMissing || had == null) ls.setRaw(target, ls.raw(k));
+    else if (merge) { const kept = merge(k.slice(from.length), ls.raw(k), had); if (kept != null) ls.setRaw(target, kept); }
     ls.remove(k);
   }
   const drawings = ls.get(DRAWINGS) || {};
@@ -148,18 +161,19 @@ export function removeLocalUser(id) {
   const h = household();
   if (h.users.length <= 1) return false;
   h.users = h.users.filter((u) => u.id !== id);
-  for (const k of ls.keys()) if (k.startsWith(userPrefix(id))) ls.remove(k);
+  for (const k of ls.keys()) if (k.startsWith(userPrefix(id)) || k.startsWith(`s.${id}.`)) ls.remove(k);
   save();
   return true;
 }
 
 // ---------- The account ----------
 
-export async function api(path, method = 'GET', body) {
+export async function api(path, method = 'GET', body, { keepalive = false } = {}) {
   let res;
   try {
     res = await fetch(API + path.replace(/^\//, ''), {
       method,
+      keepalive,
       credentials: 'same-origin',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -183,7 +197,7 @@ export async function api(path, method = 'GET', body) {
 export function applyServer({ household: hh, users: list }) {
   const h = household();
   const keep = list.some((u) => u.id === h.current) ? h.current : list[0]?.id;
-  state = { username: hh.username, signedIn: true, mustChange: !!hh.mustChange, users: list.map((u) => ({ id: u.id, name: u.name })), current: keep };
+  state = { id: hh.id, username: hh.username, signedIn: true, mustChange: !!hh.mustChange, users: list.map((u) => ({ id: u.id, name: u.name })), current: keep };
   save();
   return state;
 }

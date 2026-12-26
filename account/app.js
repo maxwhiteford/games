@@ -9,6 +9,9 @@ import {
   household, users, currentUser, setCurrentUser, isSignedIn, username, api, applyServer, signOutHere, refresh,
   addLocalUser, renameLocalUser, removeLocalUser, moveUserData, hasData,
 } from './household.js';
+import { startSync, sync } from './sync.js';
+import { ruleFor } from './sync-rules.js';
+import './ui.js'; // asks which game to keep when two devices played the same one
 
 const app = document.getElementById('app');
 const field = (label, input, hint) => h('label.field', h('span.field-label', label), input, hint ? h('span.field-hint', hint) : null);
@@ -23,7 +26,7 @@ function render() {
   app.replaceChildren(...[
     signedIn ? h('section.card.acct-head',
       h('span.acct-icon', icon('people', 24)),
-      h('div', h('h2', username()), h('p.muted', 'Signed in. Every device signed in to this household shares these players and their ratings.')))
+      h('div', h('h2', username()), h('p.muted', 'Signed in. Every device signed in to this household shares these players, their ratings and their saved games.')))
       : h('section.card.acct-head',
         h('span.acct-icon', icon('people', 24)),
         h('div', h('h2', 'Players on this device'), h('p.muted', 'Signed out: these players and their games are saved on this device only.'))),
@@ -140,6 +143,7 @@ function createCard() {
             if (current) setCurrentUser(current);
             render();
             toast('Household created. You’re signed in.');
+            sync();
           } catch (e2) { err.textContent = e2.message; }
         });
       },
@@ -149,6 +153,18 @@ function createCard() {
     field('Password', pass, 'At least 8 characters.'),
     field('Password again', again),
     err, h('div.form-actions', btn)));
+}
+
+// Two players turned out to be the same person: combine their saves the way
+// two devices' copies are combined (games played add up, best times are kept).
+function mergeSamePlayer(key, fromText, toText) {
+  const m = key.match(/^([a-z]+\.v\d+)\.(.+)$/);
+  const rule = m && ruleFor(m[1], m[2]);
+  if (!rule) return null;
+  try {
+    const r = rule(null, JSON.parse(fromText), JSON.parse(toText));
+    return r.conflict ? null : JSON.stringify(r.value);
+  } catch { return null; }
 }
 
 // After signing in on a device that already had players of its own, asks
@@ -181,13 +197,14 @@ async function afterSignIn(before, data) {
           moveUserData(u.id, r.id);
           applyServer(r);
         } else if (select.value !== 'leave') {
-          moveUserData(u.id, select.value, { onlyMissing: true });
+          moveUserData(u.id, select.value, { onlyMissing: true, merge: mergeSamePlayer });
         }
       } catch (err) { toast(`${u.name}: ${err.message}`); }
     }
   }
   render();
   toast(`Signed in to ${username()}.`);
+  sync(); // fetch the household's saved games, and send this device's
   if (household().mustChange) changePassword({ forced: true });
 }
 
@@ -252,5 +269,6 @@ async function deleteHousehold() {
 }
 
 render();
+startSync();
 refresh().then((r) => { if (r === 'changed') render(); if (household().mustChange) changePassword({ forced: true }); });
 registerServiceWorker({ name: 'Games' });

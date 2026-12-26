@@ -13,7 +13,7 @@ const GAMES = {
   // The home page. Its folder is the site root.
   hub: {
     folder: '',
-    version: '2026-12-27-01',
+    version: '2026-12-27-02',
     files: [
       '', 'hub.css', 'manifest.webmanifest',
       'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -31,12 +31,12 @@ const GAMES = {
   // household.js, so a change here is an update to every game too.
   account: {
     folder: 'account/',
-    version: '2026-12-27-01',
-    files: ['', 'account.css', 'app.js', 'household.js', 'ui.js'],
+    version: '2026-12-27-02',
+    files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js'],
   },
   sudoku: {
     folder: 'sudoku/',
-    version: '2026-12-27-01',
+    version: '2026-12-27-02',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/grid.js', 'js/logic.js', 'js/puzzles.js', 'js/transform.js',
@@ -45,7 +45,7 @@ const GAMES = {
   },
   nonogram: {
     folder: 'nonogram/',
-    version: '2026-12-27-01',
+    version: '2026-12-27-02',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/puzzles.js', 'js/solver.js',
@@ -54,7 +54,7 @@ const GAMES = {
   },
   chess: {
     folder: 'chess/',
-    version: '2026-12-27-01',
+    version: '2026-12-27-02',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',
@@ -64,7 +64,7 @@ const GAMES = {
   },
   backgammon: {
     folder: 'backgammon/',
-    version: '2026-12-27-01',
+    version: '2026-12-27-02',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',
@@ -73,7 +73,7 @@ const GAMES = {
   },
   words: {
     folder: 'words/',
-    version: '2026-12-27-01',
+    version: '2026-12-27-02',
     files: [
       '', 'css/app.css', 'words.txt',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',

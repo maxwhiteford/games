@@ -112,6 +112,7 @@
     import { registerServiceWorker, h } from './shared/ui.js';
     import { users, currentUser, setCurrentUser, isSignedIn, username } from './account/household.js';
     import { keepFresh } from './account/ui.js';
+    import { startSync } from './account/sync.js';
 
     // Who's playing: everyone in the household, to pick before choosing a game.
     function showPlayers() {
@@ -122,11 +123,12 @@
       }, h('span.uc-dot', { 'data-i': String(i % 8) }), h('span', u.name))),
       h('a.who-opt.who-add', { href: './account/#add' }, h('span', '+'), h('span', 'Add a player')));
       document.getElementById('who-note').replaceChildren(...(isSignedIn()
-        ? ['Signed in as the ', h('b', username()), ' household. Each player’s ratings follow them to every device.']
+        ? ['Signed in as the ', h('b', username()), ' household. Each player’s games and ratings follow them to every device.']
         : ['Each player’s games are saved on this device. ', h('a', { href: './account/' }, 'Sign in or create a household'), ' to rate online games and use more than one device.']));
     }
     showPlayers();
     keepFresh(showPlayers);
+    startSync(); // so switching player shows their latest games
     registerServiceWorker({ name: 'Games' });
   </script>
 </body>

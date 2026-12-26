@@ -10,6 +10,8 @@
 //   DELETE /users/:id
 //   POST   /password    { current, next }
 //   POST   /delete      { password }    delete the household
+//   GET    /data?since= saved game data that changed (see data.js)
+//   POST   /data        { items }       save game data
 //
 // A household's users are rows of Chess's `players` table with its id in
 // `household_id`. A device-only player brought in keeps its id, so its
@@ -18,6 +20,7 @@
 import { ensureSchema } from './schema.js';
 import { hashPassword, verifyPassword, newToken, hashToken, checkUsername, checkPassword, cleanName } from './crypto.js';
 import { getSession, sessionCookie } from './auth.js';
+import { getData, putData, forgetPlayer, forgetHousehold } from './data.js';
 
 export { getSession, actingAs } from './auth.js';
 export { ensureSchema } from './schema.js';
@@ -180,7 +183,10 @@ async function handle(request, env, path) {
     }
     if (method === 'DELETE') {
       if ((await usersOf(env, hid)).length <= 1) return fail(400, 'A household needs at least one player.');
-      await env.DB.prepare('UPDATE players SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(t, t, id).run();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(t, t, id),
+        forgetPlayer(env, id),
+      ]);
       return json(await me(env, session.household));
     }
   }
@@ -206,11 +212,20 @@ async function handle(request, env, path) {
     if (!(await verifyPassword(String(b.password || ''), h.pw_hash))) return fail(401, 'That password isn’t right.');
     const t = Date.now();
     await env.DB.batch([
+      forgetHousehold(env, hid),
       env.DB.prepare(`UPDATE players SET display_name = 'Deleted player', household_id = NULL, deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE household_id = ?`).bind(t, t, hid),
       env.DB.prepare('DELETE FROM sessions WHERE household_id = ?').bind(hid),
       env.DB.prepare('DELETE FROM households WHERE id = ?').bind(hid),
     ]);
     return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, null) });
+  }
+
+  if (path === '/data' && method === 'GET') {
+    return json(await getData(env, hid, new URL(request.url).searchParams.get('since')));
+  }
+  if (path === '/data' && method === 'POST') {
+    const r = await putData(env, hid, (await body(request)).items);
+    return r.error ? fail(400, r.error) : json(r);
   }
 
   return fail(404, 'Not found.');

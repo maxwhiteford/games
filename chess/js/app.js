@@ -15,8 +15,11 @@ import { ratingToAiDepth, ratingToBlunderChance, updateRating, DEFAULT_RATING } 
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
 import { userChip, keepFresh } from '../../account/ui.js';
+import { syncAtStart } from '../../account/sync.js';
 
 const store = userStorage('chess.v1');
+// Signed in: first fetch this player's latest saves from their other devices.
+await syncAtStart('chess.v1');
 const app = document.getElementById('app');
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 // Filled glyphs for both sides (coloured by CSS) and U+FE0E, which asks for
@@ -185,7 +188,7 @@ function renderHome() {
   }
   api('/games/active/' + player.id).then(({ games }) => {
     for (const g of games || []) {
-      if (g.mode !== 'pvp') continue; // games against the computer resume from this device
+      if (g.mode !== 'pvp') continue; // games against the computer are saved games (see account/sync.js)
       const opp = (g.white_id === player.id ? g.black_name : g.white_name) || 'a friend';
       const moves = countMoves(g.pgn);
       rows.push(row(icon('people', 18), `vs ${opp}`, `${moves} move${moves === 1 ? '' : 's'}`,

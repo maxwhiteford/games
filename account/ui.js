@@ -3,6 +3,7 @@
 
 import { h, icon, sheet } from '../shared/ui.js';
 import { users, currentUser, setCurrentUser, isSignedIn, username, refresh } from './household.js';
+import { setConflictResolver } from './sync.js';
 
 const ROOT = new URL('../', import.meta.url).pathname; // the site root
 
@@ -53,3 +54,21 @@ export function keepFresh(onChange) {
     else if (currentUser().id !== before) location.reload();
   });
 }
+
+// Two devices played the same game while out of step: ask which to keep.
+setConflictResolver(async ({ name, player, updated }) => {
+  const who = users().find((u) => u.id === player);
+  const when = updated ? new Date(updated).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : null;
+  const choice = await sheet({
+    title: `Which ${name} game?`,
+    body: h('div',
+      h('p', `${who && who.id !== currentUser().id ? `${who.name} has` : 'You have'} a ${name} game in progress here, and a different one from another device${when ? ` (last played ${when})` : ''}.`),
+      h('p.muted', 'Keep one of them. The other is lost.')),
+    actions: [
+      { label: 'Keep the other device’s', value: 'remote' },
+      { label: 'Keep this device’s', value: 'local', primary: true },
+    ],
+    dismissible: false,
+  });
+  return choice || 'local';
+});

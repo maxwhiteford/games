@@ -3,6 +3,7 @@
 import { h, icon, sheet, confirm, toast, formatTime, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, users, currentUser } from '../../account/household.js';
 import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
+import { syncAtStart } from '../../account/sync.js';
 import * as G from './game.js';
 import { LEVELS } from './logic.js';
 import { PUZZLES } from './puzzles.js';
@@ -19,6 +20,8 @@ const LEVEL_INFO = {
 
 // Each player in the household has their own games and settings.
 const store = userStorage('sudoku.v1');
+// Signed in: first fetch this player's latest saves from their other devices.
+await syncAtStart('sudoku.v1');
 const settings = {
   autoNotes: true,       // cross a number off its row, column and box notes
   checkAsYouGo: false,   // show wrong numbers in red straight away
