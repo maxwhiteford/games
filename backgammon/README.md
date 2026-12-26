@@ -4,14 +4,14 @@ Backgammon for ages 10 and up, at `/backgammon/` on the games site.
 
 - **Play the computer.** It plays at your rating, from level 1 to 6, as in Chess: win and it gets stronger. Works offline; the result is added to your rating when you are next online.
 - **Two players, this device.** Two people take turns on one phone or tablet. These games are **not rated**: the device can't tell who the second person really is, so a rating would mean nothing. They stay on the device, which keeps a running score (points) for each pair of names. They can be resumed, and work offline.
-- **Play a friend online.** You get a link to send; the first person to open it plays you live on their own device. Rated for both players. The server rolls the dice and checks every move, so neither player can cheat.
+- **Play a friend online.** You get a link to send; the first person to open it plays you live on their own device. Rated when both players are signed in to a household. The server rolls the dice and checks every move, so neither player can cheat.
 - **How to play.** An illustrated guide (`js/guide.js`) for people who have never played: the board, moving, doubles, hitting, the bar, blocking, bearing off, scoring, the cube, and tips.
 - **The doubling cube** is optional, chosen when a game starts (off by default). Games are single games: a win scores 1, a gammon 2 and a backgammon 3, times the cube.
 - **Help while playing.** Tapping a checker shows where it can go, and only legal moves are allowed. Undo works until you tap Done. Against the computer and on one device, the light bulb plays the best move for you.
 
 ## Players and ratings
 
-Players are shared with Chess: the same anonymous id (kept in the browser) and the same name in the `players` table, so a name chosen in either game shows in both. A new Backgammon player starts with Chess's id and name if this browser has them.
+The player is the household's current player (see `../account/README.md`), with a backgammon rating separate from their chess one. Signed in to a household, the rating is kept on the server and games with friends online are rated. Signed out, the rating is kept on the device and games online are unrated.
 
 Ratings are separate (the `bg_ratings` table): everyone starts at 800, and the Elo maths is Chess's (`chess/js/shared/rating.js`). Against the computer, it counts as an opponent of your own rating, as in Chess. Only wins and losses change ratings; points (gammons, the cube) are kept in the history and totals.
 
@@ -24,7 +24,6 @@ Ratings are separate (the `bg_ratings` table): everyone starts at 800, and the E
 | `js/ai.js`, `js/ai-worker.js` | The computer player: a hand-tuned evaluation (pips, made points, blots and the shots at them, primes, the bar), with a look at every reply at the top two levels and the usual opening moves from level 4. Runs in a Web Worker. |
 | `js/board.js` | Draws the board as SVG from either player's side. Also used for the guide's diagrams. |
 | `js/guide.js` | How to play. |
-| `js/names.js` | Random names for new players. |
 | `server/index.js` | The API under `/backgammon/api/`, called from the site's `worker.js`. |
 | `server/room.js` | The `BackgammonRoom` Durable Object: one per game with a friend, over a WebSocket at `/backgammon/ws/<room>`. |
 | `server/db.js` | Backgammon's tables. They are created on first use, so deploying needs no extra step. `chess/migrations/0004_backgammon.sql` has the same SQL for the record. |

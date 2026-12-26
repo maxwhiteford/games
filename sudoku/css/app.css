@@ -146,3 +146,4 @@ body.no-game .game { visibility: hidden; }
   .toolbar { justify-content: space-between; }
   .tool { flex: 1; }
 }
+.level-who { margin-top: 8px; }

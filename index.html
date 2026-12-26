@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Games</title>
-  <meta name="description" content="Puzzles, strategy and play: Sudoku, Nonogram, Chess, Hangman and Drawing." />
+  <meta name="description" content="Puzzles, strategy and play: Sudoku, Nonogram, Chess, Backgammon, Word Tiles, Hangman and Drawing." />
   <meta name="theme-color" content="#F3F5FA" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0E1322" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -22,9 +22,18 @@
       <img class="hub-logo" src="./icons/icon-192.png" alt="" width="44" height="44" />
       <div>
         <h1>Games</h1>
-        <p class="muted">Puzzles, strategy and play. Everything saves on this device.</p>
+        <p class="muted">Puzzles, strategy and play.</p>
       </div>
     </header>
+
+    <section class="who-card card" aria-labelledby="who-title">
+      <div class="who-top">
+        <h2 id="who-title">Who’s playing?</h2>
+        <a class="btn sm ghost" id="who-manage" href="./account/">Household</a>
+      </div>
+      <div class="who-people" id="who-people"></div>
+      <p class="who-note muted" id="who-note"></p>
+    </section>
 
     <section aria-labelledby="older">
       <div class="group-head">
@@ -100,7 +109,24 @@
   </main>
 
   <script type="module">
-    import { registerServiceWorker } from './shared/ui.js';
+    import { registerServiceWorker, h } from './shared/ui.js';
+    import { users, currentUser, setCurrentUser, isSignedIn, username } from './account/household.js';
+    import { keepFresh } from './account/ui.js';
+
+    // Who's playing: everyone in the household, to pick before choosing a game.
+    function showPlayers() {
+      const me = currentUser();
+      document.getElementById('who-people').replaceChildren(...users().map((u, i) => h('button.who-opt', {
+        type: 'button', class: u.id === me.id ? 'on' : '', 'aria-pressed': String(u.id === me.id),
+        onclick: () => { setCurrentUser(u.id); showPlayers(); },
+      }, h('span.uc-dot', { 'data-i': String(i % 8) }), h('span', u.name))),
+      h('a.who-opt.who-add', { href: './account/#add' }, h('span', '+'), h('span', 'Add a player')));
+      document.getElementById('who-note').replaceChildren(...(isSignedIn()
+        ? ['Signed in as the ', h('b', username()), ' household. Each player’s ratings follow them to every device.']
+        : ['Each player’s games are saved on this device. ', h('a', { href: './account/' }, 'Sign in or create a household'), ' to rate online games and use more than one device.']));
+    }
+    showPlayers();
+    keepFresh(showPlayers);
     registerServiceWorker({ name: 'Games' });
   </script>
 </body>

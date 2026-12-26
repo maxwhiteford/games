@@ -1,0 +1,48 @@
+// Households and sessions, and the columns that turn Chess's `players` table
+// into each household's users. Created on first use, so a deploy needs no
+// database step; chess/migrations/0005_households.sql has the same SQL.
+
+export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS households (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    username_key TEXT NOT NULL UNIQUE,
+    pw_hash TEXT NOT NULL,
+    failed INTEGER NOT NULL DEFAULT 0,
+    locked_until INTEGER NOT NULL DEFAULT 0,
+    must_change INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_sessions_household ON sessions(household_id)',
+  `CREATE TABLE IF NOT EXISTS login_failures (
+    ip TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    since INTEGER NOT NULL
+  )`,
+];
+
+// Columns added to `players` (SQLite has no ADD COLUMN IF NOT EXISTS).
+const PLAYER_COLUMNS = { household_id: 'TEXT', deleted_at: 'INTEGER' };
+
+let ready = null;
+export function ensureSchema(env) {
+  if (!ready) {
+    ready = (async () => {
+      await env.DB.batch(SCHEMA.map((sql) => env.DB.prepare(sql)));
+      const { results } = await env.DB.prepare('PRAGMA table_info(players)').all();
+      const have = new Set(results.map((c) => c.name));
+      for (const [name, type] of Object.entries(PLAYER_COLUMNS)) {
+        if (!have.has(name)) await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${name} ${type}`).run();
+      }
+      await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_players_household ON players(household_id)').run();
+    })().catch((err) => { ready = null; throw err; });
+  }
+  return ready;
+}

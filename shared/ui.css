@@ -228,6 +228,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* Segmented control */
+.seg.sm button { height: calc(var(--control-sm) - 6px); padding: 0 10px; font-size: 13px; }
 .seg {
   display: inline-flex; padding: 3px; gap: 2px;
   background: var(--surface-3); border-radius: calc(var(--radius-sm) + 3px);
@@ -369,3 +370,61 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- Players: "Who's playing?" (account/ui.js) ---------- */
+
+.user-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: var(--control-sm); max-width: 160px; padding: 0 11px 0 8px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--ink);
+  font-weight: 800; font-size: 14px; cursor: pointer;
+}
+.user-chip:hover { border-color: var(--border-strong); }
+.user-chip .uc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-chip .uc-extra {
+  flex: none; margin-right: -6px; padding: 0 7px; height: 22px; line-height: 22px; border-radius: 11px;
+  background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px;
+}
+@media (max-width: 420px) { .user-chip { max-width: 150px; } }
+/* Games with a busy header offer "Switch player" in their menu instead. */
+@media (max-width: 400px) { .user-chip.hide-narrow { display: none; } }
+
+.uc-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--uc, #4C5FD5); }
+.uc-dot[data-i="1"] { --uc: #0E8C6E; }
+.uc-dot[data-i="2"] { --uc: #C8331D; }
+.uc-dot[data-i="3"] { --uc: #A86A12; }
+.uc-dot[data-i="4"] { --uc: #6A4BC4; }
+.uc-dot[data-i="5"] { --uc: #1F86B8; }
+.uc-dot[data-i="6"] { --uc: #C23C8A; }
+.uc-dot[data-i="7"] { --uc: #5A6B2E; }
+
+.who-list { display: grid; gap: 6px; }
+.who-opt {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink);
+  font-weight: 800; font-size: 16px; text-align: left; cursor: pointer;
+}
+.who-opt span:nth-child(2) { flex: 1; }
+.who-opt:hover { background: var(--surface-2); }
+.who-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.who-opt .icon { color: var(--accent-text); }
+.who-account { margin-top: 14px; font-size: 14px; line-height: 1.45; }
+
+/* A button that reads as a link, inside text. */
+.linkish { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
+
+/* ---------- Text fields ---------- */
+
+.field { display: grid; gap: 5px; }
+.field-label { font-weight: 800; font-size: 14px; }
+.field-hint { font-size: 13px; color: var(--ink-3); }
+.text-input {
+  width: 100%; height: var(--control); padding: 0 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink); font-weight: 600; font-size: 16px;
+}
+.text-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+select.text-input { padding-right: 8px; }

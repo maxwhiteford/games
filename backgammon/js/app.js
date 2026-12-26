@@ -1,25 +1,29 @@
 // Backgammon: the screens.
 //
 // Three ways to play:
-//  - against the computer, which plays at your rating (rated; works offline,
-//    and the result waits until the server can be reached)
+//  - against the computer, which plays at your rating (works offline, and
+//    the result waits until the server can be reached)
 //  - two people on one device (not rated: the device can't tell who the
 //    second person is, so these games stay on this device, with a
 //    head-to-head record)
-//  - against a friend on their own device, through a link (rated; the
-//    server rolls the dice and checks every move)
+//  - against a friend on their own device, through a link (the server rolls
+//    the dice and checks every move)
 //
-// Players are shared with Chess: the same anonymous id and name, but a
-// separate backgammon rating.
+// The player is the household's current player (see account/), with a
+// backgammon rating of their own. Signed in, it is kept on the server and
+// games with friends are rated. Signed out, they play as a guest: the rating
+// is kept on this device, so the computer still plays at their level.
 
-import { h, icon, sheet, toast, storage, registerServiceWorker } from '../../shared/ui.js';
+import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
+import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
+import { userChip, keepFresh } from '../../account/ui.js';
+import { updateRating } from '../../chess/js/shared/rating.js';
 import { BoardView } from './board.js';
 import * as E from './engine.js';
 import { chooseTurn, shouldDouble, shouldTake, strengthFromRating, BEST } from './ai.js';
-import { randomName } from './names.js';
 import { renderGuide } from './guide.js';
 
-const store = storage('backgammon.v1');
+const store = userStorage('backgammon.v1');
 const app = document.getElementById('app');
 const DEFAULT_RATING = 800;
 const COLOUR = ['White', 'Black'];
@@ -29,69 +33,54 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 
 // ---------- Player and server ----------
 
-let player = store.get('player');
+const me = currentUser();
+const member = isSignedIn();
+// { id, display_name, rating, rd, games_played, … }: from the server when
+// signed in, and kept on this device either way.
+let player = { rating: DEFAULT_RATING, rd: 350, games_played: 0, ...store.get('player'), id: me.id, display_name: me.name };
 let online = navigator.onLine;
 
 async function api(path, method = 'GET', body) {
   const res = await fetch('api' + path, {
     method,
+    credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`Server error ${res.status}`);
   online = true;
+  if (res.status === 403) keepFresh(() => location.reload()); // signed out elsewhere
+  if (!res.ok) { const err = new Error(`Server error ${res.status}`); err.status = res.status; throw err; }
   return res.json();
 }
 
-// Chess keeps its player here. Backgammon starts from the same id and name.
-const CHESS_KEY = 'chess.v1.player';
-function chessPlayer() {
-  try { return JSON.parse(localStorage.getItem(CHESS_KEY)); } catch { return null; }
-}
-
-function newPlayer() {
-  const c = chessPlayer();
-  return { id: c?.id || crypto.randomUUID(), display_name: c?.display_name || randomName(), rating: DEFAULT_RATING, games_played: 0 };
-}
-
 function savePlayer() { store.set('player', player); renderIdentity(); }
+function takePlayer(p) { if (p) { player = { ...player, ...p, id: me.id, display_name: me.name }; savePlayer(); } }
 
-// Makes sure there is a player, here at once and on the server when it can.
-// The name is only sent when the player changes it, so a name chosen in
-// Chess comes through here too.
-async function syncPlayer(name) {
-  if (!player) player = newPlayer();
-  if (name) {
-    player.display_name = name;
-    const c = chessPlayer();
-    if (c && c.id === player.id) {
-      c.display_name = name;
-      try { localStorage.setItem(CHESS_KEY, JSON.stringify(c)); } catch { /* ignore */ }
-    }
-  }
-  savePlayer();
+// Fetches a household player's rating. Resolves false when offline.
+async function syncPlayer() {
+  if (!member) return navigator.onLine;
   try {
-    const { player: p } = await api('/player', 'POST', { id: player.id, name: name || undefined });
-    if (p) { player = p; savePlayer(); }
+    takePlayer((await api('/player', 'POST', { id: player.id })).player);
     return true;
-  } catch {
-    online = false;
-    return false;
+  } catch (err) {
+    if (!err.status) online = false;
+    return !!err.status;
   }
 }
 
 // Results of games against the computer that finished while offline.
-const pending = () => store.get('pending', []);
+const pending = () => (member ? store.get('pending', []) : []);
 async function flushPending() {
   let queue = pending();
   if (!queue.length) return;
   for (const body of [...queue]) {
     try {
-      const { player: p } = await api('/game/ai/finish', 'POST', body);
-      if (p) { player = p; savePlayer(); }
-      queue = queue.filter((b) => b.gameId !== body.gameId);
-      store.set('pending', queue);
-    } catch { online = false; return; }
+      takePlayer((await api('/game/ai/finish', 'POST', body)).player);
+    } catch (err) {
+      if (!err.status) { online = false; return; }
+    }
+    queue = queue.filter((b) => b.gameId !== body.gameId);
+    store.set('pending', queue);
   }
   toast('Your offline games have been added to your rating.');
   if (!location.hash) renderHome();
@@ -102,29 +91,9 @@ window.addEventListener('offline', () => { online = false; if (!location.hash) r
 // ---------- Header ----------
 
 const identity = document.getElementById('identity');
-identity.addEventListener('click', () => editName());
-
 function renderIdentity() {
-  const rating = player ? Math.round(player.rating) : null;
-  identity.replaceChildren(h('span.id-name', player ? player.display_name : 'Guest'), h('span.id-rating.num', rating ? String(rating) : '–'));
-  identity.setAttribute('aria-label', `${player ? player.display_name : 'Guest'}, backgammon rating ${rating ?? 'unknown'}. Change name`);
-}
-
-async function editName({ first = false } = {}) {
-  const input = h('input.text-input', { maxlength: 24, value: player?.display_name || randomName(), 'aria-label': 'Your name' });
-  const body = h('div.name-form',
-    h('p.muted', 'Other players see this name on the leaderboard and in games with friends. It is the same name you use in Chess.'),
-    h('div.name-row', input, h('button.btn', { type: 'button', onclick: () => { input.value = randomName(); input.focus(); } }, 'Surprise me')));
-  setTimeout(() => { input.focus(); input.select(); }, 30);
-  const ok = await sheet({
-    title: first ? 'Welcome to Backgammon' : 'Your name',
-    body,
-    actions: [{ label: first ? 'Skip' : 'Cancel', value: false }, { label: 'Save', value: true, primary: true }],
-  });
-  if (ok) {
-    await syncPlayer(input.value.trim().slice(0, 24) || randomName());
-    if (!location.hash) renderHome();
-  }
+  const rating = Math.round(player.rating);
+  userChip(identity, { extra: h('span.uc-extra.num', String(rating)), label: `backgammon rating ${rating}` });
 }
 
 // ---------- Routing ----------
@@ -169,8 +138,8 @@ const checker = (side) => h('span.chip-ck', { class: side ? 'dark' : 'light', 'a
 
 function renderHome() {
   document.body.className = 'home-view';
-  const rating = player ? Math.round(player.rating) : DEFAULT_RATING;
-  const newcomer = !player?.games_played && !store.get('played');
+  const rating = Math.round(player.rating);
+  const newcomer = !player.games_played && !store.get('played');
   const learn = h('a.learn.card', { href: '#guide' },
     h('span.mode-icon', icon('help', 26)),
     h('span.mode-text', h('h2', newcomer ? 'New to backgammon? Start here' : 'How to play'),
@@ -185,7 +154,7 @@ function renderHome() {
       h('span.mode-text', h('h2', 'Two players, this device'), h('p', 'Take turns on one phone or tablet. Not rated. Works offline.'))),
     h('button.mode.card', { type: 'button', onclick: startFriendGame, disabled: !online },
       h('span.mode-icon', icon('copy', 26)),
-      h('span.mode-text', h('h2', 'Play a friend online'), h('p', online ? 'Send a link. You each play on your own device, live. Rated.' : 'Needs an internet connection.'))));
+      h('span.mode-text', h('h2', 'Play a friend online'), h('p', !online ? 'Needs an internet connection.' : `Send a link. You each play on your own device, live.${member ? ' Rated.' : ''}`))));
 
   const cont = h('div.list.card');
   const contWrap = h('section', { hidden: true }, h('h2.section-title', 'Continue playing'), cont);
@@ -193,9 +162,21 @@ function renderHome() {
   const board = h('div.list.card', h('p.empty', 'Loading…'));
   const queued = pending().length;
   const records = store.get('records', []);
+  // Everyone, or just this household.
+  let lbHousehold = member && store.get('lbHousehold', false);
+  const lbTabs = member ? h('div.seg.sm', ['Everyone', 'Our household'].map((label, i) => h('button', {
+    type: 'button', 'aria-pressed': String(lbHousehold === !!i),
+    onclick: (e) => {
+      lbHousehold = !!i;
+      store.set('lbHousehold', lbHousehold);
+      for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+      loadBoard();
+    },
+  }, label))) : null;
 
   app.replaceChildren(h('div.page.home',
-    !online ? h('p.offline-note', icon('wifiOff', 18), 'You are offline. You can play the computer or a friend on this device; your rating will update when you are back online.') : null,
+    !online ? h('p.offline-note', icon('wifiOff', 18), `You are offline. You can play the computer or a friend on this device${member ? '; your rating will update when you are back online' : ''}.`) : null,
+    online && !member ? h('p.offline-note', icon('people', 18), h('span', 'Playing as a guest: your rating is kept on this device and games with friends are unrated. ', h('a', { href: '../account/' }, 'Sign in to your household'), ' to join the leaderboard.')) : null,
     queued && online ? h('p.offline-note', icon('clock', 18), `${plural(queued, 'finished game')} waiting to be added to your rating.`) : null,
     newcomer ? learn : null,
     modes,
@@ -205,7 +186,7 @@ function renderHome() {
         h('span.score.num', `${r.wins[0]} – ${r.wins[1]}`))))) : null,
     h('div.columns',
       h('section', h('h2.section-title', 'Your recent games'), hist),
-      h('section', h('h2.section-title', 'Leaderboard'), board)),
+      h('section', h('div.lb-head', h('h2.section-title', 'Leaderboard'), lbTabs), board)),
     newcomer ? null : learn));
 
   const rows = [];
@@ -222,10 +203,25 @@ function renderHome() {
   const showCont = () => { contWrap.hidden = !rows.length; cont.replaceChildren(...rows); };
   showCont();
 
-  if (!online || !player) {
+  if (!online) {
     const msg = 'Connect to the internet to see this.';
     hist.replaceChildren(h('p.empty', msg));
     board.replaceChildren(h('p.empty', msg));
+    return;
+  }
+  function loadBoard() {
+    board.replaceChildren(h('p.empty', 'Loading…'));
+    api('/leaderboard' + (lbHousehold ? '?household=1' : '')).then(({ leaderboard }) => {
+      if (!leaderboard?.length) { board.replaceChildren(h('p.empty', 'No rated games yet. Be the first!')); return; }
+      board.replaceChildren(...leaderboard.map((p, i) => h('div.row', { class: p.id === player.id ? 'me' : '' },
+        h('span.rank.num', String(i + 1)),
+        h('span.row-main', h('b', p.display_name), h('small', `${p.wins} won · ${p.losses} lost`)),
+        h('span.score.num', String(Math.round(p.rating))))));
+    }).catch(() => board.replaceChildren(h('p.empty', 'Could not load the leaderboard.')));
+  }
+  loadBoard();
+  if (!member) {
+    hist.replaceChildren(h('p.empty', 'Sign in to your household to keep a history of your games.'));
     return;
   }
   api('/games/active/' + player.id).then(({ games }) => {
@@ -248,13 +244,6 @@ function renderHome() {
         h('span.result', { class: won ? 'won' : 'lost' }, won ? 'Won' : 'Lost', h('small.num', ` ${delta >= 0 ? '+' : ''}${delta}`)));
     }));
   }).catch(() => hist.replaceChildren(h('p.empty', 'Could not load your games.')));
-  api('/leaderboard').then(({ leaderboard }) => {
-    if (!leaderboard?.length) { board.replaceChildren(h('p.empty', 'No rated games yet. Be the first!')); return; }
-    board.replaceChildren(...leaderboard.map((p, i) => h('div.row', { class: p.id === player.id ? 'me' : '' },
-      h('span.rank.num', String(i + 1)),
-      h('span.row-main', h('b', p.display_name), h('small', `${p.wins} won · ${p.losses} lost`)),
-      h('span.score.num', String(Math.round(p.rating))))));
-  }).catch(() => board.replaceChildren(h('p.empty', 'Could not load the leaderboard.')));
 }
 
 // ---------- Starting games ----------
@@ -269,7 +258,7 @@ function cubeSwitch() {
 
 async function startComputerGame() {
   const cube = cubeSwitch();
-  const rating = Math.round(player?.rating ?? DEFAULT_RATING);
+  const rating = Math.round(player.rating);
   const s = strengthFromRating(rating);
   const ok = await sheet({
     title: 'Play the computer',
@@ -284,7 +273,7 @@ async function startComputerGame() {
 async function startLocalGame() {
   const cube = cubeSwitch();
   const last = store.get('localNames', null);
-  const white = h('input.text-input', { maxlength: 20, value: last?.[0] || player?.display_name || 'Player 1', 'aria-label': 'White player’s name' });
+  const white = h('input.text-input', { maxlength: 20, value: last?.[0] || player.display_name, 'aria-label': 'White player’s name' });
   const black = h('input.text-input', { maxlength: 20, value: last?.[1] || 'Guest', 'aria-label': 'Black player’s name' });
   const body = h('div.local-form',
     h('p.muted', 'Take turns on this device. These games are not rated and stay on this device, with a running score for each pair of players.'),
@@ -720,9 +709,9 @@ const YOU = 0;
 
 class AiGame extends Table {
   constructor(saved) {
-    super({ game: saved.game, names: [player?.display_name || 'You', 'Computer'], humans: [true, false], viewer: YOU });
+    super({ game: saved.game, names: [player.display_name, 'Computer'], humans: [true, false], viewer: YOU });
     this.id = saved.id;
-    this.rating = saved.rating ?? Math.round(player?.rating ?? DEFAULT_RATING);
+    this.rating = saved.rating ?? Math.round(player.rating);
     this.strength = strengthFromRating(this.rating);
     this.worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
     this.requests = new Map();
@@ -848,16 +837,26 @@ class AiGame extends Table {
       gameId: this.id, playerId: player.id, playerSide: YOU, won, points: g.points, kind: kindCode(g.kind),
       cube: g.cube.enabled, turns: turnsPlayed(g), level: this.strength.level,
     };
-    const before = player.rating ?? DEFAULT_RATING;
+    const before = player.rating;
     let ratingLine;
-    try {
-      const { player: p } = await api('/game/ai/finish', 'POST', body);
-      if (p) { player = p; savePlayer(); }
+    if (!member) {
+      // A guest: the rating is kept on this device, so the computer keeps up.
+      // The computer counts as an opponent of the player's own rating, as on the server.
+      const upd = updateRating(player, player.rating, won ? 1 : 0);
+      takePlayer({ rating: upd.rating, rd: upd.rd, games_played: (player.games_played || 0) + 1 });
       const d = Math.round(player.rating - before);
-      ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)}.`;
-    } catch {
-      store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
-      ratingLine = 'You are offline: your rating will update when you are back online.';
+      ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)} (on this device: sign in to put it on the leaderboard).`;
+    } else {
+      try {
+        takePlayer((await api('/game/ai/finish', 'POST', body)).player);
+        const d = Math.round(player.rating - before);
+        ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)}.`;
+      } catch (err) {
+        if (!err.status) {
+          store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
+          ratingLine = 'You are offline: your rating will update when you are back online.';
+        }
+      }
     }
     if (!this.alive) return;
     const how = { 2: 'a gammon', 3: 'a backgammon' }[g.kind];
@@ -1004,7 +1003,7 @@ class OnlineGame extends Table {
     const url = new URL('ws/' + encodeURIComponent(this.roomId), location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const cube = sessionStorage.getItem('bg.cube.' + this.roomId) === '1' ? '1' : '0';
-    url.search = `?playerId=${encodeURIComponent(player.id)}&cube=${cube}`;
+    url.search = `?playerId=${encodeURIComponent(player.id)}&name=${encodeURIComponent(player.display_name)}&cube=${cube}`;
     url.hash = '';
     this.ws = new WebSocket(url.href);
     this.ws.onmessage = (e) => { this.queue = (this.queue || Promise.resolve()).then(() => this.onMessage(JSON.parse(e.data))); };
@@ -1114,8 +1113,7 @@ class OnlineGame extends Table {
     if (this.ratings && this.side >= 0) {
       const mine = this.ratings[this.side];
       const d = Math.round(mine.after - mine.before);
-      player.rating = mine.after;
-      savePlayer();
+      takePlayer({ rating: mine.after });
       ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(mine.after)}.`;
     }
     store.set('played', true);
@@ -1135,15 +1133,8 @@ class OnlineGame extends Table {
 registerServiceWorker({ name: 'Backgammon' });
 renderIdentity();
 (async function boot() {
-  const firstVisit = !player;
-  const knownFromChess = firstVisit && !!chessPlayer();
-  if (firstVisit) { player = newPlayer(); savePlayer(); }
   route();
-  const ok = await syncPlayer();
-  if (ok) flushPending();
+  if (await syncPlayer()) flushPending();
   if (!location.hash) renderHome();
-  if (firstVisit && !knownFromChess && !sessionStorage.getItem('bg.greeted') && !location.hash) {
-    sessionStorage.setItem('bg.greeted', '1');
-    editName({ first: true });
-  }
+  keepFresh();
 })();

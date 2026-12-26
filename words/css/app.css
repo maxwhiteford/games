@@ -38,19 +38,6 @@ body {
 }
 
 .title-link { color: inherit; text-decoration: none; }
-.identity {
-  display: inline-flex; align-items: center; height: 34px; padding: 0 12px; max-width: 44vw;
-  border: 1px solid var(--border); border-radius: 17px; background: var(--surface); color: var(--ink);
-  font-weight: 800; font-size: 13.5px; cursor: pointer;
-}
-.identity:hover { border-color: var(--border-strong); }
-.id-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.text-input {
-  width: 100%; height: var(--control); padding: 0 12px;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--ink); font-weight: 600;
-}
-.text-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 .name-row { display: flex; gap: 8px; margin-top: 12px; }
 .name-row .btn { flex: none; }
 

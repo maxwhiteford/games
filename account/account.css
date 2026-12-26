@@ -1,0 +1,42 @@
+/* The household page. Built on shared/ui.css. */
+
+.account { max-width: 620px; display: grid; gap: 22px; padding-bottom: calc(40px + var(--safe-b)); }
+.account section { display: grid; gap: 10px; }
+.account .section-title { margin: 0; }
+
+.acct-head { display: flex; align-items: flex-start; gap: 14px; padding: 16px; }
+.acct-head h2 { font-size: 20px; margin-bottom: 4px; }
+.acct-head p { font-size: 14px; line-height: 1.45; }
+.acct-icon {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 12px; background: var(--accent-soft); color: var(--accent-text);
+}
+
+.list { padding: 0; overflow: hidden; }
+.row {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 54px; padding: 8px 10px 8px 16px;
+  border-top: 1px solid var(--border);
+}
+.row:first-child { border-top: 0; }
+.row-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.row-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-main small { color: var(--ink-3); font-size: 13px; }
+.row-btn {
+  width: 100%; border-left: 0; border-right: 0; border-bottom: 0;
+  background: none; color: inherit; text-align: left; cursor: pointer; font: inherit;
+}
+.row-btn:first-child { border-top: 0; }
+.row-btn:hover { background: var(--surface-2); }
+.row-icon { color: var(--ink-3); display: grid; }
+.danger-row b, .danger-row .row-icon { color: var(--bad); }
+.add-row { background: var(--surface-2); }
+.add-row .text-input { flex: 1; }
+
+.form { display: grid; gap: 14px; }
+.card.form { padding: 16px; }
+.form p { font-size: 14px; line-height: 1.45; }
+.form-actions { display: flex; justify-content: flex-end; }
+.form-error { color: var(--bad); font-weight: 700; font-size: 14px; min-height: 0; }
+.form-error:empty { display: none; }
+.merge { display: grid; gap: 14px; }

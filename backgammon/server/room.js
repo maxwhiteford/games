@@ -8,6 +8,7 @@ import {
 } from '../js/engine.js';
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { ensurePlayer, getPlayer, recordFor } from './db.js';
+import { actingAs } from '../../account/server/index.js';
 
 export class BackgammonRoom {
   constructor(state, env) {
@@ -36,6 +37,11 @@ export class BackgammonRoom {
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
     const playerId = url.searchParams.get('playerId') || '';
     if (!/^[\w-]{8,64}$/.test(playerId)) return new Response('Bad player', { status: 400 });
+    // A household user (checked against the session cookie) or a guest.
+    let identity;
+    try { identity = await actingAs(request, this.env, playerId); } catch { identity = { status: 'guest' }; }
+    if (identity.status === 'forbidden') return new Response('Sign in to play as this player', { status: 403 });
+    const guestName = String(url.searchParams.get('name') || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 24) || 'Guest';
     if (!this.game) {
       // The first to connect created the game, and chose whether to use the cube.
       this.roomId = url.pathname.split('/').pop();
@@ -46,18 +52,25 @@ export class BackgammonRoom {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     server.accept();
-    await this.join(server, playerId);
+    await this.join(server, playerId, identity.status === 'member', guestName);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async join(ws, playerId) {
+  async join(ws, playerId, member, guestName) {
     let side = this.players.findIndex((p) => p && p.id === playerId);
+    if (side >= 0 && member && !this.players[side].member) {
+      // A guest who has since signed in, with this player in their household.
+      try {
+        const p = await ensurePlayer(this.env, playerId);
+        Object.assign(this.players[side], { name: p.display_name, rating: Math.round(p.rating), member: true });
+      } catch { /* play on as before */ }
+    }
     if (side < 0) {
       side = this.players.findIndex((p) => !p);
       if (side >= 0) {
         let p = null;
-        try { p = await ensurePlayer(this.env, playerId, null); } catch { /* D1 hiccup: play on */ }
-        this.players[side] = { id: playerId, name: p?.display_name || 'Player', rating: p ? Math.round(p.rating) : null };
+        if (member) { try { p = await ensurePlayer(this.env, playerId); } catch { /* D1 hiccup: play on */ } }
+        this.players[side] = { id: playerId, name: p?.display_name || guestName, rating: p ? Math.round(p.rating) : null, member: !!p };
       } else side = -1; // a third person watches
     }
     this.sessions.set(ws, { side, playerId });
@@ -114,7 +127,8 @@ export class BackgammonRoom {
   async finish() {
     const g = this.game;
     const [a, b] = this.players;
-    if (!a || !b || a.id === b.id) return;
+    // Rated only between two household users.
+    if (!a || !b || a.id === b.id || !a.member || !b.member) return;
     try {
       const pa = await getPlayer(this.env, a.id);
       const pb = await getPlayer(this.env, b.id);

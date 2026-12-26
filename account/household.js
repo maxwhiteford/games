@@ -1,0 +1,214 @@
+// The household on this device: its users, who is playing, and whether it is
+// signed in to a household account. Every game uses this module, in both
+// styles, so it has no DOM or styling code.
+//
+// Every device always has a household. Signed out, it lives only on the
+// device: you can add players and play as them, offline. Signing in (or
+// creating an account) makes it the household on the server, shared by every
+// device signed in to it.
+//
+// Each user's saved game data is kept under its own prefix,
+// "u.<user id>.<game key>", so players on one device don't share progress.
+//
+// Saved in localStorage:
+//   site.v1.household  { username, signedIn, users: [{ id, name }], current }
+//   site.v1.drawings   { <user id>: <IndexedDB name> } (see drawingsDb)
+
+const KEY = 'site.v1.household';
+const DRAWINGS = 'site.v1.drawings';
+const API = new URL('./api/', import.meta.url).pathname; // /account/api/
+
+// Data the games saved before households existed. On first run it becomes the
+// first user's, so nobody loses progress.
+const OLD_PREFIXES = ['sudoku.v1.', 'nonogram.v1.', 'chess.v1.', 'backgammon.v1.', 'words.v1.', 'hangman.v1.', 'drawing.v1.'];
+
+const ls = {
+  get(k) { try { const v = localStorage.getItem(k); return v == null ? null : JSON.parse(v); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+  keys() { try { return Object.keys(localStorage); } catch { return []; } },
+  raw(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  setRaw(k, v) { try { localStorage.setItem(k, v); } catch { /* full */ } },
+  remove(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+
+const newId = () => crypto.randomUUID();
+
+// ---------- The household ----------
+
+let state = null;
+
+function save() { ls.set(KEY, state); }
+
+export function household() {
+  if (!state) state = ls.get(KEY);
+  if (!state || !Array.isArray(state.users) || !state.users.length) state = firstRun();
+  if (!state.users.some((u) => u.id === state.current)) { state.current = state.users[0].id; save(); }
+  return state;
+}
+
+// The first time this device runs with households: one user, who gets the
+// data saved so far. Named and numbered after the Chess (or Backgammon, or
+// Word Tiles) player, if there is one, so their ratings come with them.
+function firstRun() {
+  const old = ls.get('chess.v1.player') || ls.get('backgammon.v1.player') || null;
+  const id = old?.id || ls.get('words.v1.id') || newId();
+  const name = (old?.display_name || ls.get('words.v1.name') || 'Player 1').slice(0, 24);
+  for (const k of ls.keys()) {
+    if (OLD_PREFIXES.some((p) => k.startsWith(p)) && ls.raw(`u.${id}.${k}`) == null) ls.setRaw(`u.${id}.${k}`, ls.raw(k));
+  }
+  // Drawings saved before households are in the IndexedDB called "drawing".
+  const drawings = ls.get(DRAWINGS) || {};
+  drawings[id] = 'drawing';
+  ls.set(DRAWINGS, drawings);
+  state = { username: null, signedIn: false, users: [{ id, name }], current: id };
+  save();
+  return state;
+}
+
+export const users = () => household().users;
+export const currentUser = () => { const h = household(); return h.users.find((u) => u.id === h.current); };
+export const isSignedIn = () => !!household().signedIn;
+export const username = () => household().username;
+
+export function setCurrentUser(id) {
+  const h = household();
+  if (!h.users.some((u) => u.id === id)) return false;
+  h.current = id;
+  save();
+  return true;
+}
+
+// ---------- Each user's saved data ----------
+
+export const userPrefix = (id = currentUser().id) => `u.${id}.`;
+
+// Same as shared/ui.js storage(), but for the current user.
+export function userStorage(prefix, id = currentUser().id) {
+  const key = (k) => `${userPrefix(id)}${prefix}.${k}`;
+  return {
+    get(k, fallback = null) { const v = ls.get(key(k)); return v == null ? fallback : v; },
+    set(k, value) { return ls.set(key(k), value); },
+    remove(k) { ls.remove(key(k)); },
+  };
+}
+
+// A Storage-like object (getItem/setItem/removeItem) for the current user,
+// for games that take a Storage (Hangman, Drawing).
+export function userLocalStorage(id = currentUser().id) {
+  const p = userPrefix(id);
+  return {
+    getItem: (k) => ls.raw(p + k),
+    setItem: (k, v) => { localStorage.setItem(p + k, v); },
+    removeItem: (k) => ls.remove(p + k),
+  };
+}
+
+// The IndexedDB database holding a user's drawings.
+export function drawingsDb(id = currentUser().id) {
+  return (ls.get(DRAWINGS) || {})[id] || `drawing-${id}`;
+}
+
+// Moves one user's data on this device to another id. With `onlyMissing`, a
+// key the target already has is left alone (used when two players turn out
+// to be the same person).
+export function moveUserData(fromId, toId, { onlyMissing = false } = {}) {
+  if (fromId === toId) return;
+  const from = userPrefix(fromId), to = userPrefix(toId);
+  for (const k of ls.keys()) {
+    if (!k.startsWith(from)) continue;
+    const target = to + k.slice(from.length);
+    if (!onlyMissing || ls.raw(target) == null) ls.setRaw(target, ls.raw(k));
+    ls.remove(k);
+  }
+  const drawings = ls.get(DRAWINGS) || {};
+  if (drawings[fromId] && !drawings[toId]) { drawings[toId] = drawings[fromId]; delete drawings[fromId]; ls.set(DRAWINGS, drawings); }
+}
+
+// Does this user have anything saved on this device?
+export const hasData = (id) => ls.keys().some((k) => k.startsWith(userPrefix(id)));
+
+// ---------- Players on a signed-out device ----------
+
+const clean = (name) => String(name || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+
+export function addLocalUser(name) {
+  const h = household();
+  const user = { id: newId(), name: clean(name) || `Player ${h.users.length + 1}` };
+  h.users.push(user);
+  save();
+  return user;
+}
+
+export function renameLocalUser(id, name) {
+  const user = household().users.find((u) => u.id === id);
+  if (user && clean(name)) { user.name = clean(name); save(); }
+}
+
+export function removeLocalUser(id) {
+  const h = household();
+  if (h.users.length <= 1) return false;
+  h.users = h.users.filter((u) => u.id !== id);
+  for (const k of ls.keys()) if (k.startsWith(userPrefix(id))) ls.remove(k);
+  save();
+  return true;
+}
+
+// ---------- The account ----------
+
+export async function api(path, method = 'GET', body) {
+  let res;
+  try {
+    res = await fetch(API + path.replace(/^\//, ''), {
+      method,
+      credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    const err = new Error('You’re offline. Connect to the internet and try again.');
+    err.offline = true;
+    throw err;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Server error ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// Takes the household and users the server sent (after signing in, or a
+// check), keeping who is playing if they are still in it.
+export function applyServer({ household: hh, users: list }) {
+  const h = household();
+  const keep = list.some((u) => u.id === h.current) ? h.current : list[0]?.id;
+  state = { username: hh.username, signedIn: true, mustChange: !!hh.mustChange, users: list.map((u) => ({ id: u.id, name: u.name })), current: keep };
+  save();
+  return state;
+}
+
+// Signed out (or the session ended): back to a fresh household on this
+// device. The household's data stays on the device for the next sign in.
+export function signOutHere() {
+  const id = newId();
+  state = { username: null, signedIn: false, users: [{ id, name: 'Player 1' }], current: id };
+  save();
+  return state;
+}
+
+// Checks the account with the server, when signed in and online. Picks up
+// renamed, added and removed players, and notices if the session has ended
+// (for example after a password change on another device). Resolves to
+// 'changed' if the users or who is playing changed.
+export async function refresh() {
+  if (!isSignedIn() || !navigator.onLine) return 'same';
+  const before = JSON.stringify(household());
+  try {
+    applyServer(await api('me'));
+  } catch (err) {
+    if (err.status === 401) signOutHere();
+    else return 'same';
+  }
+  return JSON.stringify(household()) === before ? 'same' : 'changed';
+}

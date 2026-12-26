@@ -12,12 +12,16 @@ A small set of browser games, served from one Cloudflare Worker.
 | Hangman | `hangman/` | 4 to 9 | this device |
 | Drawing | `drawing/` | 4 to 9 | this device |
 
-The home page (`index.html`) lists them in two groups. The whole site installs as one app, "Games", from any page (`manifest.webmanifest`). On Android, a long press on its icon shows a shortcut to each game. Opening any page saves every game, so they all then work offline (apart from playing a friend online, and Chess and Backgammon ratings).
+The home page (`index.html`) asks who's playing, then lists the games in two groups. The whole site installs as one app, "Games", from any page (`manifest.webmanifest`). On Android, a long press on its icon shows a shortcut to each game. Opening any page saves every game, so they all then work offline (apart from playing a friend online, and Chess and Backgammon ratings).
+
+## Households and players
+
+Every device has a household of players, and every game saves separately for each player. A household can sign in to an account (one username and password, several players) to share its players between devices, keep Chess and Backgammon ratings on the server, and appear on the leaderboards. Signing in is optional: signed out, everything still works, with ratings kept on the device and online games unrated. See `account/README.md`, which also explains how to reset a password by hand (`npm run reset-password -- <username>`).
 
 ## Two styles
 
 - **Ages 10 and up** (the home page, Sudoku, Nonogram, Chess, Backgammon and Word Tiles) share `shared/ui.css` and `shared/ui.js`. The look is compact, with 38px controls, light and dark themes that follow the device, and one accent colour per game. `shared/ui.js` has the small helpers every game uses, such as building elements, icons, sheets, toasts, saving and service worker updates.
-- **Ages 4 to 9** (Hangman and Drawing) keep their own bright style, with big buttons and rounded fonts. Each has its own copy of its CSS, fonts and helpers, so changes to `shared/` never reach them.
+- **Ages 4 to 9** (Hangman and Drawing) keep their own bright style, with big buttons and rounded fonts. Each has its own copy of its CSS, fonts and helpers, so changes to `shared/` never reach them. They do use `account/household.js`, which has no styling, to save separately for each player.
 
 There is no build step anywhere. Every file in the repository is served as it is, apart from the ones listed in `.assetsignore`.
 
@@ -25,8 +29,8 @@ There is no build step anywhere. Every file in the repository is served as it is
 
 `wrangler.toml` describes one Worker called `games`:
 
-- `worker.js` sends `/chess/api/…` and `/chess/ws/…` to the chess server code in `chess/server/`, `/backgammon/api/…` and `/backgammon/ws/…` to `backgammon/server/`, and `/words/ws/…` to `words/server/`. Everything else is a static file.
-- Chess and Backgammon use one D1 database (`chess_db`). Its schema is in `chess/migrations/`. Players (an anonymous id and a name) are shared; each game has its own ratings. Backgammon creates its tables (`bg_*`) on first use.
+- `worker.js` sends `/account/api/…` to the household accounts in `account/server/`, `/chess/api/…` and `/chess/ws/…` to the chess server code in `chess/server/`, `/backgammon/api/…` and `/backgammon/ws/…` to `backgammon/server/`, and `/words/ws/…` to `words/server/`. Everything else is a static file.
+- Households, Chess and Backgammon use one D1 database (`chess_db`). Its schema is in `chess/migrations/`. Players are the households' players, shared by every game; Chess and Backgammon each have their own ratings. The household tables and Backgammon's (`bg_*`) are created on first use.
 - Games between friends run in Durable Objects: `GameRoom` for Chess, `BackgammonRoom` for Backgammon and `WordsRoom` for Word Tiles (which needs no database: its online games aren't rated).
 - `_headers` stops browsers caching each game's page, the manifest and the service workers, so updates arrive promptly.
 
@@ -41,7 +45,7 @@ There is no build step anywhere. Every file in the repository is served as it is
     npm test                     # unit tests for every game (Node 20+)
     npm run test:e2e             # whole-site browser tests; needs `npm run dev` running
 
-`npm run test:e2e` uses Playwright with Chromium (`npx playwright install chromium`). It loads every game, solves a Sudoku and a Nonogram with hints, plays Chess against the computer and between two browsers, plays Backgammon against the computer, on one device and between two browsers, and plays Word Tiles the same three ways. Set `BASE_URL` to test a deployed copy. Hangman and Drawing also have their own browser tests: run `npm run e2e` in their folders.
+`npm run test:e2e` uses Playwright with Chromium (`npx playwright install chromium`). It checks households (players kept apart on one device, signing in on a second device, the lockout, a password reset, and that nobody can play as another household's player), loads every game, solves a Sudoku and a Nonogram with hints, plays Chess against the computer and between two browsers, plays Backgammon against the computer, on one device and between two browsers, and plays Word Tiles the same three ways. Set `BASE_URL` to test a deployed copy. Hangman and Drawing also have their own browser tests: run `npm run e2e` in their folders.
 
 ## Changing a game
 

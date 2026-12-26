@@ -8,7 +8,7 @@ A crossword game with letter tiles, for ages 10 and up, at `/words/` on the game
 - **How to play.** An illustrated guide for people who have never played (`js/guide.js`).
 - **Help while playing.** The score of a word shows before you play it, and words that aren't in the list are marked in red. Tap a tile then a square, drag tiles, or on a keyboard tap a square and type. Against the computer, the light bulb lays out its best move for you.
 
-Nothing is rated. Results of games against the computer (wins, losses and best scores per level) and of games on this device stay on the device. The name is shared with Chess and Backgammon when this browser has one.
+Nothing is rated. Results of games against the computer (wins, losses and best scores per level) and of games on this device stay on the device. Everything is saved for the household's current player (see `../account/README.md`), whose name is the one friends see online.
 
 ## Rules
 

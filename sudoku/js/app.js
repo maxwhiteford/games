@@ -1,6 +1,8 @@
 // Sudoku: the screen. Game rules live in game.js, logic.js and grid.js.
 
-import { h, icon, sheet, confirm, toast, storage, formatTime, registerServiceWorker } from '../../shared/ui.js';
+import { h, icon, sheet, confirm, toast, formatTime, registerServiceWorker } from '../../shared/ui.js';
+import { userStorage, users, currentUser } from '../../account/household.js';
+import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
 import * as G from './game.js';
 import { LEVELS } from './logic.js';
 import { PUZZLES } from './puzzles.js';
@@ -15,7 +17,8 @@ const LEVEL_INFO = {
 
 // ---------- Saved data ----------
 
-const store = storage('sudoku.v1');
+// Each player in the household has their own games and settings.
+const store = userStorage('sudoku.v1');
 const settings = {
   autoNotes: true,       // cross a number off its row, column and box notes
   checkAsYouGo: false,   // show wrong numbers in red straight away
@@ -81,6 +84,8 @@ const tools = {
 tools.notes.append(h('span.pip', 'Off'));
 toolsEl.append(...Object.values(tools));
 
+userChip($('who'));
+keepFresh();
 $('menu').append(icon('more', 22));
 $('menu').addEventListener('click', openMenu);
 $('timer').addEventListener('click', () => setPaused(!paused));
@@ -331,12 +336,16 @@ function start(level) {
 }
 
 async function chooseLevel({ dismissible = true } = {}) {
+  let switching = false;
   const level = await sheet({
     title: 'New game',
     dismissible,
     stack: true,
     className: 'level-sheet',
-    body: h('p.muted', 'Pick a level. Every puzzle has exactly one answer and can be solved without guessing.'),
+    body: h('div',
+      h('p.muted', 'Pick a level. Every puzzle has exactly one answer and can be solved without guessing.'),
+      users().length > 1 ? h('p.muted.level-who', `Playing as ${currentUser().name}. `,
+        h('button.linkish', { type: 'button', onclick: (e) => { switching = true; e.currentTarget.closest('dialog').close(); } }, 'Switch player')) : null),
     actions: LEVELS.map((l) => {
       const best = stats[l]?.best;
       return {
@@ -348,6 +357,7 @@ async function chooseLevel({ dismissible = true } = {}) {
       };
     }),
   });
+  if (switching) { if (!(await whoSheet())) chooseLevel({ dismissible }); return; }
   if (level) start(level);
   else if (!game) chooseLevel({ dismissible: false });
 }
@@ -405,8 +415,10 @@ async function openMenu() {
       { label: item('stats', 'Statistics'), value: 'stats', className: 'menu-opt' },
       { label: item('settings', 'Settings'), value: 'settings', className: 'menu-opt' },
       { label: item('help', 'How to play'), value: 'help', className: 'menu-opt' },
+      { label: item('people', `Switch player (${currentUser().name})`), value: 'who', className: 'menu-opt' },
     ],
   });
+  if (choice === 'who') whoSheet();
   if (choice === 'new') newGameFlow();
   if (choice === 'restart' && await confirm('Restart this puzzle?', 'Every number and note you have added will be cleared. You can undo this.', { ok: 'Restart' })) {
     if (G.restart(game)) changed();

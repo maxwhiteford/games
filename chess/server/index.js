@@ -1,5 +1,13 @@
-import { updateRating, DEFAULT_RATING } from '../js/shared/rating.js';
-import { randomName } from '../js/shared/names.js';
+// Chess's server side: ratings, history, the leaderboard and rooms for games
+// with friends.
+//
+// Players are the users of household accounts (account/server). A request may
+// act for a player only if that player is a user of the household it is
+// signed in to. Anyone else plays as a guest: they can play, but nothing they
+// do changes a rating or is kept on the server.
+
+import { updateRating } from '../js/shared/rating.js';
+import { actingAs, getSession, ensureSchema } from '../../account/server/index.js';
 
 // ---- Helpers ---------------------------------------------------------------
 
@@ -16,45 +24,28 @@ function uuid() {
 
 const now = () => Date.now();
 
-async function ensurePlayer(env, id, name) {
-  let row = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
-  if (!row) {
-    const t = now();
-    await env.DB.prepare(
-      `INSERT INTO players (id, display_name, rating, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`
-    ).bind(id, name || randomName(), DEFAULT_RATING, t, t).run();
-    row = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
-  } else if (name && name !== row.display_name) {
-    await env.DB.prepare('UPDATE players SET display_name = ?, updated_at = ? WHERE id = ?')
-      .bind(name, now(), id).run();
-    row.display_name = name;
-  }
-  return row;
-}
+// 'member' (a user of the signed-in household), 'guest' or 'forbidden'.
+const who = (request, env, id) => actingAs(request, env, id);
+const forbidden = () => json({ error: 'Sign in to the household this player belongs to.' }, 403);
 
 // ---- API router ------------------------------------------------------------
 
 async function handleApi(request, env, path) {
 
-  // Create or fetch a player profile by device token.
+  // A household user's rating and record. Guests have none on the server.
   if (path === '/player' && request.method === 'POST') {
     const body = await request.json();
-    const id = body.id || uuid();
-    const player = await ensurePlayer(env, id, body.name);
-    return json({ player });
-  }
-
-  if (path.startsWith('/player/') && request.method === 'GET') {
-    const id = path.split('/')[2];
-    const player = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
-    if (!player) return json({ error: 'not found' }, 404);
-    return json({ player });
+    const w = await who(request, env, body.id);
+    if (w.status === 'forbidden') return forbidden();
+    return json({ player: w.status === 'member' ? w.player : null, guest: w.status === 'guest' });
   }
 
   // In-progress games a player can resume.
   if (path.startsWith('/games/active/') && request.method === 'GET') {
     const id = path.split('/')[3];
+    const w = await who(request, env, id);
+    if (w.status === 'forbidden') return forbidden();
+    if (w.status === 'guest') return json({ games: [] });
     const { results } = await env.DB.prepare(
       `SELECT id, mode, white_id, black_id, white_name, black_name, ai_level, pgn, created_at, updated_at
        FROM games WHERE (white_id = ? OR black_id = ?) AND result IS NULL
@@ -65,8 +56,11 @@ async function handleApi(request, env, path) {
 
   // Save (upsert) the progress of an in-progress AI game so it can be resumed.
   if (path === '/game/save' && request.method === 'POST') {
-    const b = await request.json(); // { gameId, playerId, playerName, playerColor, aiLevel, pgn, ply }
-    await ensurePlayer(env, b.playerId, b.playerName);
+    const b = await request.json(); // { gameId, playerId, playerColor, aiLevel, pgn, ply }
+    const w = await who(request, env, b.playerId);
+    if (w.status === 'forbidden') return forbidden();
+    if (w.status === 'guest') return json({ ok: false, guest: true });
+    b.playerName = w.player.display_name;
     const t = now();
     const ply = Math.max(0, Math.floor(Number(b.ply)) || 0);
     const aiLevel = Math.max(1, Math.floor(Number(b.aiLevel)) || 1);
@@ -90,6 +84,9 @@ async function handleApi(request, env, path) {
   // Recent games for a player.
   if (path.startsWith('/games/') && request.method === 'GET') {
     const id = path.split('/')[2];
+    const w = await who(request, env, id);
+    if (w.status === 'forbidden') return forbidden();
+    if (w.status === 'guest') return json({ games: [] });
     const { results } = await env.DB.prepare(
       `SELECT * FROM games WHERE (white_id = ? OR black_id = ?) AND result IS NOT NULL
        ORDER BY finished_at DESC LIMIT 20`
@@ -97,11 +94,24 @@ async function handleApi(request, env, path) {
     return json({ games: results });
   }
 
-  // Leaderboard.
+  // Leaderboard: household users who have played, by name only.
+  // ?household=1 lists the signed-in household's users instead.
   if (path === '/leaderboard' && request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.searchParams.get('household')) {
+      const session = await getSession(request, env);
+      if (!session) return json({ leaderboard: [] });
+      const { results } = await env.DB.prepare(
+        `SELECT id, display_name, rating, games_played, wins, losses, draws FROM players
+         WHERE household_id = ? AND deleted_at IS NULL ORDER BY rating DESC`
+      ).bind(session.household.id).all();
+      return json({ leaderboard: results });
+    }
+    await ensureSchema(env);
     const { results } = await env.DB.prepare(
       `SELECT id, display_name, rating, games_played, wins, losses, draws
-       FROM players WHERE games_played > 0 ORDER BY rating DESC LIMIT 25`
+       FROM players WHERE games_played > 0 AND household_id IS NOT NULL AND deleted_at IS NULL
+       ORDER BY rating DESC LIMIT 25`
     ).all();
     return json({ leaderboard: results });
   }
@@ -109,7 +119,10 @@ async function handleApi(request, env, path) {
   // Report the result of a finished AI game and update the player's rating.
   if (path === '/game/ai/finish' && request.method === 'POST') {
     const body = await request.json(); // { playerId, playerColor, result, aiLevel, pgn }
-    const player = await ensurePlayer(env, body.playerId, body.playerName);
+    const w = await who(request, env, body.playerId);
+    if (w.status === 'forbidden') return forbidden();
+    if (w.status === 'guest') return json({ player: null, guest: true });
+    const player = w.player;
 
     // Score from the human player's perspective.
     let score;
@@ -180,9 +193,8 @@ async function handleApi(request, env, path) {
   }
 
   // Create a PvP room. Returns the room id (used to build a share link).
+  // Anyone can, guests included: who is playing is checked when they join.
   if (path === '/room' && request.method === 'POST') {
-    const body = await request.json();
-    await ensurePlayer(env, body.playerId, body.playerName);
     const roomId = uuid().slice(0, 8);
     return json({ roomId });
   }

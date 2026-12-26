@@ -43,3 +43,14 @@
 .tiles.bright .tile p { color: #1D2B53; font-weight: 700; }
 
 .hub-foot { margin-top: 32px; font-size: 13.5px; line-height: 1.5; }
+
+/* Who's playing? */
+.who-card { padding: 16px; margin-top: 18px; display: grid; gap: 12px; }
+.who-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.who-top h2 { font-size: 18px; }
+.who-people { display: flex; flex-wrap: wrap; gap: 8px; }
+.who-people .who-opt { min-height: 40px; border-radius: 999px; font-size: 15px; text-decoration: none; }
+.who-people .who-opt span:nth-child(2) { flex: none; }
+.who-add { color: var(--ink-2); border-style: dashed; }
+.who-add span:first-child { font-weight: 900; }
+.who-note { font-size: 13.5px; line-height: 1.45; }

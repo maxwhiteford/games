@@ -4,13 +4,19 @@
 //
 // Playing the computer works offline: the game is kept on this device, and a
 // finished result waits in a queue until the server can be reached.
+//
+// The player is the household's current player (see account/). Signed in,
+// their rating is kept on the server and shown on the leaderboard. Signed
+// out, they play as a guest: their rating is kept on this device, so the
+// computer still plays at their level, and online games are unrated.
 
 import { Chess } from './vendor/chess.js';
-import { ratingToAiDepth, ratingToBlunderChance, DEFAULT_RATING } from './shared/rating.js';
-import { randomName } from './shared/names.js';
-import { h, icon, sheet, toast, storage, registerServiceWorker } from '../../shared/ui.js';
+import { ratingToAiDepth, ratingToBlunderChance, updateRating, DEFAULT_RATING } from './shared/rating.js';
+import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
+import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
+import { userChip, keepFresh } from '../../account/ui.js';
 
-const store = storage('chess.v1');
+const store = userStorage('chess.v1');
 const app = document.getElementById('app');
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 // Filled glyphs for both sides (coloured by CSS) and U+FE0E, which asks for
@@ -21,50 +27,54 @@ const PIECE_NAME = { q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' };
 
 // ---------- Player and server ----------
 
-// The player is an anonymous id kept on this device, with a display name.
-let player = store.get('player');
+const me = currentUser();
+const member = isSignedIn();
+// { id, display_name, rating, rd, games_played, … }: from the server when
+// signed in, and kept on this device either way.
+let player = { rating: DEFAULT_RATING, rd: 350, games_played: 0, ...store.get('player'), id: me.id, display_name: me.name };
 let online = navigator.onLine;
 
 async function api(path, method = 'GET', body) {
   const res = await fetch('api' + path, {
     method,
+    credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`Server error ${res.status}`);
   online = true;
+  if (res.status === 403) keepFresh(() => location.reload()); // signed out elsewhere
+  if (!res.ok) { const err = new Error(`Server error ${res.status}`); err.status = res.status; throw err; }
   return res.json();
 }
 
 function savePlayer() { store.set('player', player); renderIdentity(); }
+function takePlayer(p) { if (p) { player = { ...player, ...p, id: me.id, display_name: me.name }; savePlayer(); } }
 
-// Makes sure there is a player, locally at once and on the server when it can.
-async function syncPlayer(name) {
-  if (!player) player = { id: crypto.randomUUID(), display_name: randomName(), rating: DEFAULT_RATING, games_played: 0 };
-  if (name) player.display_name = name;
-  savePlayer();
+// Fetches a household player's rating. Resolves false when offline.
+async function syncPlayer() {
+  if (!member) return navigator.onLine;
   try {
-    const { player: p } = await api('/player', 'POST', { id: player.id, name: player.display_name });
-    if (p) { player = p; savePlayer(); }
+    takePlayer((await api('/player', 'POST', { id: player.id })).player);
     return true;
-  } catch {
-    online = false;
-    return false;
+  } catch (err) {
+    if (!err.status) online = false;
+    return !!err.status;
   }
 }
 
 // Results of games against the computer that finished while offline.
-const pending = () => store.get('pending', []);
+const pending = () => (member ? store.get('pending', []) : []);
 async function flushPending() {
   let queue = pending();
   if (!queue.length) return;
   for (const body of [...queue]) {
     try {
-      const { player: p } = await api('/game/ai/finish', 'POST', body);
-      if (p) { player = p; savePlayer(); }
-      queue = queue.filter((b) => b.gameId !== body.gameId);
-      store.set('pending', queue);
-    } catch { online = false; return; }
+      takePlayer((await api('/game/ai/finish', 'POST', body)).player);
+    } catch (err) {
+      if (!err.status) { online = false; return; }
+    }
+    queue = queue.filter((b) => b.gameId !== body.gameId);
+    store.set('pending', queue);
   }
   toast('Your offline games have been added to your rating.');
   if (!location.hash) renderHome();
@@ -75,31 +85,8 @@ window.addEventListener('offline', () => { online = false; if (!location.hash) r
 // ---------- Header ----------
 
 const identity = document.getElementById('identity');
-identity.addEventListener('click', () => editName());
-
 function renderIdentity() {
-  identity.replaceChildren(
-    h('span.id-name', player ? player.display_name : 'Guest'),
-    h('span.id-rating.num', player ? `${Math.round(player.rating)}` : '–'));
-  identity.setAttribute('aria-label', `${player ? player.display_name : 'Guest'}, rating ${player ? Math.round(player.rating) : 'unknown'}. Change name`);
-}
-
-async function editName({ first = false } = {}) {
-  const input = h('input.text-input', { maxlength: 24, value: player?.display_name || randomName(), 'aria-label': 'Your name' });
-  const body = h('div.name-form',
-    h('p.muted', 'This is the name other players see on the leaderboard and in games with friends.'),
-    h('div.name-row', input,
-      h('button.btn', { type: 'button', onclick: () => { input.value = randomName(); input.focus(); } }, 'Surprise me')));
-  setTimeout(() => { input.focus(); input.select(); }, 30);
-  const ok = await sheet({
-    title: first ? 'Welcome to Chess' : 'Your name',
-    body,
-    actions: [{ label: first ? 'Skip' : 'Cancel', value: false }, { label: 'Save', value: true, primary: true }],
-  });
-  if (ok) {
-    await syncPlayer(input.value.trim().slice(0, 24) || randomName());
-    if (!location.hash) renderHome();
-  }
+  userChip(identity, { extra: h('span.uc-extra.num', String(Math.round(player.rating))), label: `rating ${Math.round(player.rating)}` });
 }
 
 // ---------- Routing ----------
@@ -125,7 +112,7 @@ window.addEventListener('hashchange', route);
 function renderHome() {
   document.body.className = 'home-view';
   const saved = store.get('ai');
-  const rating = player ? Math.round(player.rating) : DEFAULT_RATING;
+  const rating = Math.round(player.rating);
   const modes = h('div.modes',
     h('button.mode.card', { type: 'button', onclick: chooseSide },
       h('span.mode-icon', icon('cpu', 26)),
@@ -143,15 +130,27 @@ function renderHome() {
   const hist = h('div.list.card', h('p.empty', 'Loading…'));
   const board = h('div.list.card', h('p.empty', 'Loading…'));
   const queued = pending().length;
+  // Everyone, or just this household.
+  let lbHousehold = member && store.get('lbHousehold', false);
+  const lbTabs = member ? h('div.seg.sm', ['Everyone', 'Our household'].map((label, i) => h('button', {
+    type: 'button', 'aria-pressed': String(lbHousehold === !!i),
+    onclick: (e) => {
+      lbHousehold = !!i;
+      store.set('lbHousehold', lbHousehold);
+      for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+      loadBoard();
+    },
+  }, label))) : null;
 
   app.replaceChildren(h('div.page.home',
-    !online ? h('p.offline-note', icon('wifiOff', 18), 'You are offline. You can still play the computer; your rating will update when you are back online.') : null,
+    !online ? h('p.offline-note', icon('wifiOff', 18), member ? 'You are offline. You can still play the computer; your rating will update when you are back online.' : 'You are offline. You can still play the computer.') : null,
+    online && !member ? h('p.offline-note', icon('people', 18), h('span', 'Playing as a guest: your rating is kept on this device and games with friends are unrated. ', h('a', { href: '../account/' }, 'Sign in to your household'), ' to join the leaderboard.')) : null,
     queued && online ? h('p.offline-note', icon('clock', 18), `${queued} finished game${queued === 1 ? '' : 's'} waiting to be added to your rating.`) : null,
     modes,
     contWrap,
     h('div.columns',
       h('section', h('h2.section-title', 'Your recent games'), hist),
-      h('section', h('h2.section-title', 'Leaderboard'), board))));
+      h('section', h('div.lb-head', h('h2.section-title', 'Leaderboard'), lbTabs), board))));
 
   // Continue: the computer game on this device, plus friend games from the server.
   const rows = [];
@@ -163,10 +162,25 @@ function renderHome() {
   const showCont = () => { contWrap.hidden = !rows.length; cont.replaceChildren(...rows); };
   showCont();
 
-  if (!online || !player) {
+  if (!online) {
     const msg = 'Connect to the internet to see this.';
     hist.replaceChildren(h('p.empty', msg));
     board.replaceChildren(h('p.empty', msg));
+    return;
+  }
+  function loadBoard() {
+    board.replaceChildren(h('p.empty', 'Loading…'));
+    api('/leaderboard' + (lbHousehold ? '?household=1' : '')).then(({ leaderboard }) => {
+      if (!leaderboard?.length) { board.replaceChildren(h('p.empty', 'No rated games yet. Be the first!')); return; }
+      board.replaceChildren(...leaderboard.map((p, i) => h('div.row', { class: p.id === player.id ? 'me' : '' },
+        h('span.rank.num', String(i + 1)),
+        h('span.row-main', h('b', p.display_name), h('small', `${p.wins} won · ${p.losses} lost · ${p.draws} drawn`)),
+        h('span.score.num', String(Math.round(p.rating))))));
+    }).catch(() => board.replaceChildren(h('p.empty', 'Could not load the leaderboard.')));
+  }
+  loadBoard();
+  if (!member) {
+    hist.replaceChildren(h('p.empty', 'Sign in to your household to keep a history of your games.'));
     return;
   }
   api('/games/active/' + player.id).then(({ games }) => {
@@ -191,13 +205,6 @@ function renderHome() {
         h('span.result', { class: outcome.toLowerCase() }, outcome, h('small.num', ` ${delta >= 0 ? '+' : ''}${delta}`)));
     }));
   }).catch(() => hist.replaceChildren(h('p.empty', 'Could not load your games.')));
-  api('/leaderboard').then(({ leaderboard }) => {
-    if (!leaderboard?.length) { board.replaceChildren(h('p.empty', 'No rated games yet. Be the first!')); return; }
-    board.replaceChildren(...leaderboard.map((p, i) => h('div.row', { class: p.id === player.id ? 'me' : '' },
-      h('span.rank.num', String(i + 1)),
-      h('span.row-main', h('b', p.display_name), h('small', `${p.wins} won · ${p.losses} lost · ${p.draws} drawn`)),
-      h('span.score.num', String(Math.round(p.rating))))));
-  }).catch(() => board.replaceChildren(h('p.empty', 'Could not load the leaderboard.')));
 }
 
 const row = (lead, title, sub, end) => h('div.row',
@@ -366,7 +373,7 @@ async function resultSheet({ title, lines, again }) {
 async function chooseSide() {
   const color = await sheet({
     title: 'Play the computer',
-    body: h('p.muted', `The computer plays at your rating (${Math.round(player?.rating ?? DEFAULT_RATING)}). Which side would you like?`),
+    body: h('p.muted', `The computer plays at your rating (${Math.round(player.rating)}). Which side would you like?`),
     className: 'side-sheet',
     actions: [
       { label: h('span.side-opt', h('span.piece.w', glyph('k')), 'White'), value: 'w', className: 'side-btn' },
@@ -388,7 +395,7 @@ class AiGame {
     this.aiColor = color === 'w' ? 'b' : 'w';
     this.chess = new Chess();
     if (saved.pgn) { try { this.chess.loadPgn(saved.pgn); } catch { /* start fresh */ } }
-    this.rating = player ? player.rating : DEFAULT_RATING;
+    this.rating = player.rating;
     const savedLevel = Number(saved.depth);
     this.depth = Number.isFinite(savedLevel) && savedLevel > 0 ? savedLevel : ratingToAiDepth(this.rating);
     this.blunder = ratingToBlunderChance(this.rating);
@@ -420,7 +427,7 @@ class AiGame {
 
   // Also keep the server copy (for the "continue" list on other visits).
   saveRemote() {
-    if (this.finished || !online || !player) return;
+    if (this.finished || !online || !member) return;
     this.pendingPgn = this.chess.pgn();
     this.pendingPly = this.chess.history().length;
     if (!this.saving) this.saveChain = this.flush();
@@ -432,7 +439,7 @@ class AiGame {
       while (!this.finished && this.pendingPgn !== this.lastSavedPgn) {
         const pgn = this.pendingPgn;
         await api('/game/save', 'POST', {
-          gameId: this.id, playerId: player.id, playerName: player.display_name,
+          gameId: this.id, playerId: player.id,
           playerColor: this.color, aiLevel: this.depth, pgn, ply: this.pendingPly,
         });
         this.lastSavedPgn = pgn;
@@ -474,10 +481,10 @@ class AiGame {
   }
 
   update() {
-    const me = player?.display_name || 'You';
+    const myName = player.display_name;
     const myTurn = this.chess.turn() === this.color;
     setSeat(this.top, { name: `Computer · level ${this.depth}`, turn: this.thinking ? 'Thinking…' : '' });
-    setSeat(this.bottom, { name: me, rating: Math.round(this.rating), turn: !this.finished && myTurn && !this.thinking ? 'Your move' : '' });
+    setSeat(this.bottom, { name: myName, rating: Math.round(this.rating), turn: !this.finished && myTurn && !this.thinking ? 'Your move' : '' });
     this.ui.moves(this.chess);
     if (this.finished) return;
     if (this.thinking) this.ui.status('Computer is thinking…', 'It will move in a moment.');
@@ -504,19 +511,30 @@ class AiGame {
 
     await this.saveChain.catch(() => {});
     const body = {
-      gameId: this.id, playerId: player.id, playerName: player.display_name,
+      gameId: this.id, playerId: player.id,
       playerColor: this.color, result, aiLevel: this.depth, pgn: c.pgn(), ply: c.history().length,
     };
     const before = player.rating;
     let ratingLine;
-    try {
-      const { player: p } = await api('/game/ai/finish', 'POST', body);
-      if (p) { player = p; savePlayer(); }
+    if (!member) {
+      // A guest: the rating is kept on this device, so the computer keeps up.
+      // The computer counts as an opponent of the player's own rating, as on the server.
+      const score = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
+      const upd = updateRating(player, player.rating, score);
+      takePlayer({ rating: upd.rating, rd: upd.rd, games_played: (player.games_played || 0) + 1 });
       const d = Math.round(player.rating - before);
-      ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)}.`;
-    } catch {
-      store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
-      ratingLine = 'You are offline: your rating will update when you are back online.';
+      ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)} (on this device: sign in to put it on the leaderboard).`;
+    } else {
+      try {
+        takePlayer((await api('/game/ai/finish', 'POST', body)).player);
+        const d = Math.round(player.rating - before);
+        ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)}.`;
+      } catch (err) {
+        if (!err.status) {
+          store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
+          ratingLine = 'You are offline: your rating will update when you are back online.';
+        }
+      }
     }
     const title = { win: 'You won!', loss: resigned ? 'You resigned' : 'Checkmate. You lost', draw: 'It’s a draw' }[outcome];
     const choice = await resultSheet({ title, lines: [resigned || outcome === 'win' ? null : why, ratingLine], again: 'Play again' });
@@ -538,7 +556,7 @@ class AiGame {
 async function startFriendGame() {
   if (!(await syncPlayer())) { toast('You need to be online to play a friend.'); return; }
   try {
-    const { roomId } = await api('/room', 'POST', { playerId: player.id, playerName: player.display_name });
+    const { roomId } = await api('/room', 'POST', { playerId: player.id });
     location.hash = 'play/' + roomId;
   } catch {
     toast('Could not start a game. Check your connection and try again.');
@@ -678,8 +696,7 @@ class PvpGame {
     if (msg.ratingInfo) {
       const mine = msg.ratingInfo.white.id === player.id ? msg.ratingInfo.white : msg.ratingInfo.black;
       const d = Math.round(mine.after - mine.before);
-      player.rating = mine.after;
-      savePlayer();
+      takePlayer({ rating: mine.after });
       ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(mine.after)}.`;
     }
     this.ui.status(outcome === 'win' ? 'You won!' : outcome === 'loss' ? 'You lost' : 'Draw', why);
@@ -703,17 +720,8 @@ class PvpGame {
 registerServiceWorker({ name: 'Chess' });
 renderIdentity();
 (async function boot() {
-  const firstVisit = !player;
-  if (firstVisit) {
-    player = { id: crypto.randomUUID(), display_name: randomName(), rating: DEFAULT_RATING, games_played: 0 };
-    savePlayer();
-  }
   route();
-  const ok = await syncPlayer();
-  if (ok) flushPending();
+  if (await syncPlayer()) flushPending();
   if (!location.hash) renderHome();
-  if (firstVisit && !sessionStorage.getItem('chess.greeted')) {
-    sessionStorage.setItem('chess.greeted', '1');
-    editName({ first: true });
-  }
+  keepFresh();
 })();

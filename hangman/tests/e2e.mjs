@@ -64,8 +64,10 @@ async function scenario(name, fn, { serviceWorkers = 'block', viewport = { width
   }
 }
 
-const current = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('hangman.v1.current')));
-const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(`hangman.v1.${k}`) || 'null'), key);
+// Saved under the household's current player (see account/household.js).
+const KEY = "`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.hangman.v1.`";
+const current = (page) => page.evaluate(`JSON.parse(localStorage.getItem(${KEY} + 'current'))`);
+const stored = (page, key) => page.evaluate(`JSON.parse(localStorage.getItem(${KEY} + ${JSON.stringify(key)}) || 'null')`);
 const text = (page) => page.locator('#app').innerText();
 
 /** Guess letters on the game screen; `solve` guesses the word itself. */
@@ -180,7 +182,7 @@ await scenario('Carry on a saved game after closing the app', async (page) => {
   await page.getByRole('button', { name: 'Carry on' }).click();
   assert.match(await text(page), /Pass the phone to\s+Sam/);
   // A solo game in the middle of a word comes back to the board.
-  await page.evaluate(() => localStorage.removeItem('hangman.v1.current'));
+  await page.evaluate(`localStorage.removeItem(${KEY} + 'current')`);
   await page.goto(BASE);
   await page.getByRole('button', { name: 'Play on my own' }).click();
   await page.getByRole('button', { name: /Let’s go/ }).click();
