@@ -10,9 +10,12 @@
 // saves (such as Chess's queue of results waiting to be uploaded) stays on
 // the device.
 
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const changed = (now, base) => !same(now, base);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+// Equal, whatever order an object's fields are in: a game that is opened and
+// saved again can write them in another order.
+const ordered = (_, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v);
+const same = (a, b) => JSON.stringify(a ?? null, ordered) === JSON.stringify(b ?? null, ordered);
 
 // ---------- Rules ----------
 
@@ -40,6 +43,18 @@ export const game = (b, l, r) => {
   if (l == null) return { value: r };
   if (r == null) return { value: l };
   return { conflict: true };
+};
+
+// The same for a puzzle with a clock (`elapsed`). The clock runs whenever the
+// puzzle is open, so only the rest of it says whether it was played. If just
+// the clocks differ, this device's copy stays: its page needn't reload.
+export const timedGame = (b, l, r) => {
+  const play = (g) => (isObj(g) ? { ...g, elapsed: 0 } : g);
+  const [pb, pl, pr] = [play(b), play(l), play(r)];
+  if (same(pl, pr)) return { value: l };
+  if (!changed(pl, pb)) return { value: r };
+  if (!changed(pr, pb)) return { value: l };
+  return game(b, l, r);
 };
 
 // Numbers that only go up (games played, won…): both devices' additions count.
@@ -172,14 +187,14 @@ export const GAMES = {
     name: 'Sudoku',
     keys: {
       settings: fields,
-      current: game,
+      current: timedGame,
       stats: eachKey(counters({ started: sum, solved: sum, total: sum, clean: sum, best: min })),
       played: joinLists,
     },
   },
   'nonogram.v1': {
     name: 'Nonogram',
-    keys: { settings: fields, solved, 'game.*': game },
+    keys: { settings: fields, solved, 'game.*': timedGame },
   },
   'chess.v1': {
     name: 'Chess',

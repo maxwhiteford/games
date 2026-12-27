@@ -2,13 +2,36 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GAMES, ruleFor, lww, fields, game, joinLists, byId, solved, pairRecords, best, either } from '../sync-rules.js';
+import { GAMES, ruleFor, lww, fields, game, timedGame, joinLists, byId, solved, pairRecords, best, either } from '../sync-rules.js';
 
 test('settings: each device’s own change is kept, field by field', () => {
   const base = { a: 1, b: 1, c: 1 };
   assert.deepEqual(fields(base, { a: 2, b: 1, c: 1 }, { a: 1, b: 3, c: 1 }).value, { a: 2, b: 3, c: 1 });
   assert.deepEqual(lww(1, 1, 2).value, 2);
   assert.deepEqual(lww(1, 3, 2).value, 3);
+});
+
+test('a puzzle with a clock: only its moves count as playing', () => {
+  const b = { id: 1, elapsed: 10, values: [0, 0] };
+  const idle = { ...b, elapsed: 25 };
+  const played = { ...b, elapsed: 40, values: [3, 0] };
+  // Left open on one device and played on the other: the moves, without asking.
+  assert.deepEqual(timedGame(b, idle, played).value, played);
+  assert.deepEqual(timedGame(b, played, idle).value, played);
+  // Opening a puzzle can save its fields in another order. That isn't playing.
+  assert.deepEqual(timedGame(b, { values: [0, 0], elapsed: 25, id: 1 }, played).value, played);
+  // Finished on one device while only open on the other: it stays finished.
+  assert.equal(timedGame(b, idle, null).value, null);
+  assert.equal(timedGame(b, null, idle).value, null);
+  // Only the clocks differ: this device's copy stays, so its page needn't reload.
+  assert.deepEqual(timedGame(b, idle, { ...b, elapsed: 90 }).value, idle);
+  assert.deepEqual(timedGame(b, played, { ...played, elapsed: 90 }).value, played);
+  // Really played on both, or two different puzzles: still ask.
+  assert.equal(timedGame(b, played, { ...b, elapsed: 12, values: [0, 5] }).conflict, true);
+  assert.equal(timedGame(null, played, { ...idle, id: 2 }).conflict, true);
+  assert.deepEqual(timedGame(b, played, null).value, played);
+  assert.equal(ruleFor('sudoku.v1', 'current'), timedGame);
+  assert.equal(ruleFor('nonogram.v1', 'game.heart-7'), timedGame);
 });
 
 test('a game in progress: one side’s changes are taken; both changed means ask', () => {
