@@ -352,6 +352,13 @@ async function twoDevices() {
   return { a, b, username };
 }
 
+// Starts an Easy Sudoku, and waits for it: leaving the page before the sheet
+// has closed would leave no game behind.
+async function startEasy(page) {
+  await page.getByRole('button', { name: /^Easy/ }).click();
+  await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.endsWith('.sudoku.v1.current')));
+}
+
 // Waits until the server has a saved key for the household (sent a few
 // seconds after a save, or when the page is left).
 async function onServer(page, game, key, check = (v) => v != null) {
@@ -377,7 +384,7 @@ const firstEmpty = (page) => page.locator('.board .cell').evaluateAll((cs) => cs
 test('a Sudoku started on one device carries on on another', async () => {
   const { a, b } = await twoDevices();
   await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
-  await a.page.getByRole('button', { name: /^Easy/ }).click();
+  await startEasy(a.page);
   const i = await firstEmpty(a.page);
   await sudokuCell(a.page, i).click();
   await a.page.getByRole('button', { name: '7', exact: true }).click();
@@ -396,7 +403,7 @@ test('a Sudoku started on one device carries on on another', async () => {
 test('a game changed on two devices out of step asks which to keep', async () => {
   const { a, b } = await twoDevices();
   await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
-  await a.page.getByRole('button', { name: /^Easy/ }).click();
+  await startEasy(a.page);
   await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
   await onServer(a.page, 'sudoku.v1', 'current');
   await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
@@ -426,7 +433,7 @@ test('a game changed on two devices out of step asks which to keep', async () =>
 test('a Sudoku only left open on a second device takes the first one’s moves without asking', async () => {
   const { a, b } = await twoDevices();
   await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
-  await a.page.getByRole('button', { name: /^Easy/ }).click();
+  await startEasy(a.page);
   await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
   await onServer(a.page, 'sudoku.v1', 'current');
 
