@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Games",
   "short_name": "Games",
-  "description": "Puzzles, strategy and play: Sudoku, Nonogram, Chess, Backgammon, Word Tiles, Hangman and Drawing.",
+  "description": "Puzzles, strategy and play: Sudoku, Nonogram, Chess, Backgammon, Word Tiles, Hangman, Tug of War and Drawing.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -100,6 +100,18 @@
       "icons": [
         {
           "src": "./hangman/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tug of War",
+      "description": "A maths game: get your sum right to pull the rope.",
+      "url": "./tug/",
+      "icons": [
+        {
+          "src": "./tug/icons/icon-192.png",
           "sizes": "192x192",
           "type": "image/png"
         }

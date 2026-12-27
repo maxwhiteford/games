@@ -71,7 +71,7 @@ async function createHousehold(page, { name, password = 'password123' } = {}) {
 test('the hub links to every game, and every game loads', async () => {
   const { context, page, errors } = await open('/');
   const links = await page.locator('a.tile').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-  assert.deepEqual(links, ['./sudoku/', './nonogram/', './chess/', './backgammon/', './words/', './hangman/', './drawing/']);
+  assert.deepEqual(links, ['./sudoku/', './nonogram/', './chess/', './backgammon/', './words/', './hangman/', './tug/', './drawing/']);
   for (const href of links) {
     const res = await page.goto(new URL(href, BASE + '/').href, { waitUntil: 'networkidle' });
     assert.equal(res.status(), 200, href);
@@ -178,8 +178,8 @@ test('Chess: two friends play each other live', async () => {
   await b.context.close();
 });
 
-test('Hangman and Drawing link back to the hub', async () => {
-  for (const game of ['hangman', 'drawing']) {
+test('Hangman, Tug of War and Drawing link back to the hub', async () => {
+  for (const game of ['hangman', 'tug', 'drawing']) {
     const { context, page, errors } = await open(`/${game}/`);
     await page.getByRole('link', { name: 'Back to all games' }).click();
     await page.waitForURL(BASE + '/');
@@ -192,7 +192,7 @@ test('opening one game saves every game for offline play', async () => {
   const { context, page, errors } = await open('/sudoku/', { serviceWorkers: 'allow' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
   // One cache per game, plus the hub and the shared files.
-  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 10);
+  await until(page, async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length === 11);
 
   await context.setOffline(true);
   const checks = {
@@ -203,6 +203,7 @@ test('opening one game saves every game for offline play', async () => {
     '/backgammon/': 'text=Two players, this device',
     '/words/': 'text=Players on this device',
     '/hangman/': 'text=Play on my own',
+    '/tug/': 'text=Play a friend',
     '/drawing/': 'text=New drawing',
   };
   for (const [path, selector] of Object.entries(checks)) {
@@ -239,13 +240,13 @@ test('an old per-game worker removes itself and its saved files', async () => {
     return regs.length === 1 && regs[0].scope === location.origin + '/' && !keys.some((k) => k.startsWith('nonogram-'));
   }, { timeout: 15000 });
   // The site's own saved games are untouched.
-  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 10);
+  assert.equal(await page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('site-')).length), 11);
   await context.close();
 });
 
 test('every page installs the same app, "Games"', async () => {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
-  for (const path of ['/', '/sudoku/', '/nonogram/', '/chess/', '/backgammon/', '/words/', '/hangman/', '/drawing/']) {
+  for (const path of ['/', '/sudoku/', '/nonogram/', '/chess/', '/backgammon/', '/words/', '/hangman/', '/tug/', '/drawing/']) {
     const page = await context.newPage();
     await page.goto(BASE + path, { waitUntil: 'networkidle' });
     const cdp = await context.newCDPSession(page);
@@ -257,7 +258,7 @@ test('every page installs the same app, "Games"', async () => {
     if (path === '/') {
       const manifest = JSON.parse((await page.request.get(url).then((r) => r.text())));
       assert.equal(manifest.name, 'Games');
-      assert.deepEqual(manifest.shortcuts.map((s) => s.url), ['./sudoku/', './nonogram/', './chess/', './backgammon/', './words/', './hangman/', './drawing/']);
+      assert.deepEqual(manifest.shortcuts.map((s) => s.url), ['./sudoku/', './nonogram/', './chess/', './backgammon/', './words/', './hangman/', './tug/', './drawing/']);
       for (const s of manifest.shortcuts) assert.equal((await page.request.get(new URL(s.icons[0].src, url).href)).status(), 200, s.name);
     }
     await page.close();
