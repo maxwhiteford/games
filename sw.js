@@ -96,6 +96,17 @@ const GAMES = {
       'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
+  tug: {
+    folder: 'tug/',
+    version: '2026-12-27-01',
+    files: [
+      '', 'css/app.css',
+      'js/app.js', 'js/art.js', 'js/engine.js', 'js/sound.js', 'js/store.js', 'js/ui.js',
+      'fonts/fredoka-latin-600-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2',
+      'fonts/nunito-latin-800-normal.woff2', 'fonts/nunito-latin-900-normal.woff2',
+      'icons/favicon.svg', 'icons/icon-192.png',
+    ],
+  },
   drawing: {
     folder: 'drawing/',
     version: '2026-12-28-01',

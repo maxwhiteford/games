@@ -13,7 +13,7 @@ Who is playing, on every game on the site, and household accounts. The page is a
 
 ## Saved games on every device
 
-Signed in, each player's saved games follow them to every device in the household, in every game: a game in progress carries on where it was left, and settings, stats, best times, records and Drawing's pictures are the same everywhere.
+Signed in, each player's saved games follow them to every device in the household, in every game except Tug of War (which still keeps its own on each device): a game in progress carries on where it was left, and settings, stats, best times, records and Drawing's pictures are the same everywhere.
 
 - **When:** as a game opens (it waits a moment for the latest copy, never long), about ten seconds after it saves, when the page is left or hidden, and when it comes back online. Offline, everything is saved on the device and sent later.
 - **Played on two devices while out of step:** counts add up (games played and won on both), best times and scores keep the best, lists of puzzles solved and past results are joined, and a changed setting wins over an unchanged one. Two *different* games in progress of the same kind (one Sudoku on the phone, another on the tablet) can't be joined, so the player is asked which to keep.
