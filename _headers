@@ -28,6 +28,12 @@
 /drawing/sw.js
   Cache-Control: no-store
 
+/tug/
+  Cache-Control: no-store
+
+/tug/index.html
+  Cache-Control: no-store
+
 /sudoku/
   Cache-Control: no-store
 

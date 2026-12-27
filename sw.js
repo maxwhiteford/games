@@ -13,7 +13,7 @@ const GAMES = {
   // The home page. Its folder is the site root.
   hub: {
     folder: '',
-    version: '2026-12-27-02',
+    version: '2026-12-27-03',
     files: [
       '', 'hub.css', 'manifest.webmanifest',
       'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -93,6 +93,17 @@ const GAMES = {
       'fonts/fredoka-latin-600-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2',
       'fonts/nunito-latin-700-normal.woff2', 'fonts/nunito-latin-800-normal.woff2',
       'fonts/nunito-latin-900-normal.woff2',
+      'icons/favicon.svg', 'icons/icon-192.png',
+    ],
+  },
+  tug: {
+    folder: 'tug/',
+    version: '2026-12-27-01',
+    files: [
+      '', 'css/app.css',
+      'js/app.js', 'js/art.js', 'js/engine.js', 'js/sound.js', 'js/store.js', 'js/ui.js',
+      'fonts/fredoka-latin-600-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2',
+      'fonts/nunito-latin-800-normal.woff2', 'fonts/nunito-latin-900-normal.woff2',
       'icons/favicon.svg', 'icons/icon-192.png',
     ],
   },
