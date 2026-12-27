@@ -344,6 +344,35 @@ test('a game changed on two devices out of step asks which to keep', async () =>
   await b.context.close();
 });
 
+test('a Sudoku only left open on a second device takes the first one’s moves without asking', async () => {
+  const { a, b } = await twoDevices();
+  await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  await a.page.getByRole('button', { name: /^Easy/ }).click();
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'sudoku.v1', 'current');
+
+  // B has it open with the clock running, then loses its connection.
+  await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  await b.context.setOffline(true);
+  await b.page.waitForFunction(() => {
+    const k = Object.keys(localStorage).find((x) => /^u\..*\.sudoku\.v1\.current$/.test(x));
+    return JSON.parse(localStorage.getItem(k)).elapsed >= 5;
+  }, null, { timeout: 15000 });
+
+  await a.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  const i = await firstEmpty(a.page);
+  await sudokuCell(a.page, i).click();
+  await a.page.getByRole('button', { name: '3', exact: true }).click();
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[savedAt(i)] === 3);
+
+  await b.context.setOffline(false);
+  await b.page.waitForFunction((n) => /\b3\b/.test(document.querySelectorAll('.board .cell')[n]?.getAttribute('aria-label')), i, { timeout: 15000 });
+  assert.equal(await b.page.locator('dialog[open]').count(), 0, 'nothing to ask');
+  await a.context.close();
+  await b.context.close();
+});
+
 test('Chess against the computer resumes on another device, and settings follow the player', async () => {
   const { a, b } = await twoDevices();
   await a.page.goto(BASE + '/chess/', { waitUntil: 'networkidle' });

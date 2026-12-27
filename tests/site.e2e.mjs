@@ -216,7 +216,8 @@ test('opening one game saves every game for offline play', async () => {
   await page.getByRole('button', { name: 'Start' }).click();
   await page.locator('.rack .rt').first().waitFor();
   await page.getByRole('button', { name: 'Show me a good move' }).click();
-  await page.locator('.wboard .tile.new').first().waitFor({ timeout: 15000 });
+  // About 1 deal in 100 has no word in it, and the game says so.
+  await page.locator('.wboard .tile.new').or(page.getByText('There’s no word to make')).first().waitFor({ timeout: 15000 });
   // Without its slash, a game's address still opens it offline.
   await page.goto(BASE + '/nonogram');
   await page.locator('a.puzzle-card').first().waitFor();
