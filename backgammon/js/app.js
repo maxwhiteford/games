@@ -15,8 +15,8 @@
 // is kept on this device, so the computer still plays at their level.
 
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
-import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
-import { userChip, keepFresh } from '../../account/ui.js';
+import { userStorage, currentUser, isSignedIn, users } from '../../account/household.js';
+import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { BoardView } from './board.js';
@@ -71,14 +71,17 @@ async function syncPlayer() {
   }
 }
 
-// Results of games against the computer that finished while offline.
+// Rated results that finished while offline: games against the computer,
+// and games between two household players on one device (`path` says which).
 const pending = () => (member ? store.get('pending', []) : []);
+// Takes this device's player's new rating from a result's reply.
+const takeResult = (r) => takePlayer(r.player || r.players?.find((p) => p?.id === me.id));
 async function flushPending() {
   let queue = pending();
   if (!queue.length) return;
   for (const body of [...queue]) {
     try {
-      takePlayer((await api('/game/ai/finish', 'POST', body)).player);
+      takeResult(await api(body.path || '/game/ai/finish', 'POST', body));
     } catch (err) {
       if (!err.status) { online = false; return; }
     }
@@ -243,7 +246,7 @@ function renderHome() {
       const won = g.winner === side;
       const delta = Math.round(((side === 0 ? g.p0_after - g.p0_before : g.p1_after - g.p1_before)) || 0);
       const how = { gammon: 'gammon', backgammon: 'backgammon', drop: 'double dropped', resign: 'resigned' }[g.kind];
-      return row(icon(g.mode === 'ai' ? 'cpu' : 'copy', 18), `v ${opp}`, `${plural(g.points || 1, 'point')}${how ? ' · ' + how : ''}`,
+      return row(icon({ ai: 'cpu', local: 'people' }[g.mode] || 'copy', 18), `v ${opp}`, `${plural(g.points || 1, 'point')}${how ? ' · ' + how : ''}`,
         h('span.result', { class: won ? 'won' : 'lost' }, won ? 'Won' : 'Lost', h('small.num', ` ${delta >= 0 ? '+' : ''}${delta}`)));
     }));
   }).catch(() => hist.replaceChildren(h('p.empty', 'Could not load your games.')));
@@ -273,22 +276,35 @@ async function startComputerGame() {
   if (location.hash === '#computer') route(); else location.hash = 'computer';
 }
 
+// Both seats are household players (two different ones), on a signed-in
+// device: the game counts towards both their ratings.
+const ratedSeats = (ids) => member && !!ids && !!ids[0] && !!ids[1] && ids[0] !== ids[1];
+
 async function startLocalGame() {
   const cube = cubeSwitch();
-  const last = store.get('localNames', null);
-  const white = h('input.text-input', { maxlength: 20, value: last?.[0] || player.display_name, 'aria-label': 'White player’s name' });
-  const black = h('input.text-input', { maxlength: 20, value: last?.[1] || 'Guest', 'aria-label': 'Black player’s name' });
+  // Who sat down last time (household players by id, anyone else by name).
+  const last = store.get('localSeats', null)
+    || (store.get('localNames', null) || []).map((name) => ({ id: users().find((u) => u.name === name)?.id || null, name }));
+  const first = last[0] || { id: me.id, name: me.name };
+  const second = last[1] || (nextPlayer([first.id]) || { id: null, name: 'Guest' });
+  const seats = [playerSlot({ ...first, label: 'White' }), playerSlot({ ...second, label: 'Black' })];
   const body = h('div.local-form',
-    h('p.muted', 'Take turns on this device. These games are not rated and stay on this device, with a running score for each pair of players.'),
-    h('label.field', checker(0), h('span', 'White'), white),
-    h('label.field', checker(1), h('span', 'Black'), black),
+    h('p.muted', member
+      ? 'Take turns on this device. A game between two of your household’s players counts towards both their ratings. With anyone else, it isn’t rated.'
+      : 'Take turns on this device. These games aren’t rated: sign in to your household to rate games between its players.'),
+    h('div.field', checker(0), h('span', 'White'), seats[0].el),
+    h('div.field', checker(1), h('span', 'Black'), seats[1].el),
     cube.el);
   const ok = await sheet({ title: 'Two players, this device', body, actions: [{ label: 'Cancel', value: false }, { label: 'Start', value: true, primary: true }] });
   if (!ok) return;
-  const names = [white.value.trim() || 'White', black.value.trim() || 'Black'];
+  const chosen = seats.map((s) => s.value());
+  if (chosen[0].id && chosen[0].id === chosen[1].id) chosen[1] = { id: null, name: chosen[1].name };
+  const names = chosen.map((c, i) => c.name || (i ? 'Black' : 'White'));
   if (names[0].toLowerCase() === names[1].toLowerCase()) names[1] += ' 2';
+  const ids = chosen.map((c) => c.id);
+  store.set('localSeats', chosen.map((c, i) => ({ id: c.id, name: names[i] })));
   store.set('localNames', names);
-  store.set('local', { id: crypto.randomUUID(), names, game: E.newGame({ cube: cube.value() }) });
+  store.set('local', { id: crypto.randomUUID(), names, ids, game: E.newGame({ cube: cube.value() }) });
   if (location.hash === '#local') route(); else location.hash = 'local';
 }
 
@@ -878,12 +894,13 @@ class LocalGame extends Table {
   constructor(saved) {
     super({ game: saved.game, names: saved.names, humans: [true, true], viewer: 0 });
     this.id = saved.id;
+    this.ids = saved.ids || [null, null];
     this.save();
     this.refresh();
     this.check();
   }
 
-  save() { if (this.game.phase !== 'over') store.set('local', { id: this.id, names: this.names, game: this.game }); }
+  save() { if (this.game.phase !== 'over') store.set('local', { id: this.id, names: this.names, ids: this.ids, game: this.game }); }
   canStart() { return true; }
 
   async check() {
@@ -961,16 +978,39 @@ class LocalGame extends Table {
     store.set('played', true);
     const g = this.game;
     const r = this.record();
+    const ratingLine = ratedSeats(this.ids) ? await this.rate() : null;
+    if (!this.alive) return;
     const how = { 2: ' a gammon', 3: ' a backgammon' }[g.kind] || '';
     const choice = await this.resultSheet({
       title: `${this.name(g.winner)} wins${how}!`,
-      lines: [`${plural(g.points, 'point')} to ${this.name(g.winner)}.`, `Running score on this device: ${r.names[0]} ${r.wins[0]}, ${r.names[1]} ${r.wins[1]}.`],
+      lines: [`${plural(g.points, 'point')} to ${this.name(g.winner)}.`, ratingLine, `Running score on this device: ${r.names[0]} ${r.wins[0]}, ${r.names[1]} ${r.wins[1]}.`],
       again: 'Play again',
     });
     if (choice === 'again') startLocalGame();
     else if (choice === 'home') location.hash = '';
   }
 }
+
+// Two household players: send the result, which changes both ratings.
+LocalGame.prototype.rate = async function rate() {
+  const g = this.game;
+  const body = {
+    path: '/game/local/finish', gameId: this.id, players: this.ids, winner: g.winner, points: g.points,
+    kind: kindCode(g.kind), cube: g.cube.enabled, turns: turnsPlayed(g),
+  };
+  try {
+    const r = await api(body.path, 'POST', body);
+    takeResult(r);
+    return (r.players || []).map((p, i) => {
+      const d = Math.round(p.rating - p.before);
+      return `${this.names[i]} ${d >= 0 ? '+' : ''}${d}, now ${Math.round(p.rating)}`;
+    }).join(' · ').replace(/^/, 'Ratings: ') + '.';
+  } catch (err) {
+    if (err.status) return null;
+    store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
+    return 'You are offline: both ratings will update when you are back online.';
+  }
+};
 
 // ---------- Against a friend online ----------
 

@@ -12,6 +12,7 @@
 //   POST   /delete      { password }    delete the household
 //   GET    /data?since= saved game data that changed (see data.js)
 //   POST   /data        { items }       save game data
+//   …      /pictures/…                  Drawing's pictures (see pictures.js)
 //
 // A household's users are rows of Chess's `players` table with its id in
 // `household_id`. A device-only player brought in keeps its id, so its
@@ -21,6 +22,7 @@ import { ensureSchema } from './schema.js';
 import { hashPassword, verifyPassword, newToken, hashToken, checkUsername, checkPassword, cleanName } from './crypto.js';
 import { getSession, sessionCookie } from './auth.js';
 import { getData, putData, forgetPlayer, forgetHousehold } from './data.js';
+import { handlePictures, forgetPlayerPictures } from './pictures.js';
 
 export { getSession, actingAs } from './auth.js';
 export { ensureSchema } from './schema.js';
@@ -187,6 +189,7 @@ async function handle(request, env, path) {
         env.DB.prepare('UPDATE players SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(t, t, id),
         forgetPlayer(env, id),
       ]);
+      await forgetPlayerPictures(env, id).catch(() => {});
       return json(await me(env, session.household));
     }
   }
@@ -211,6 +214,7 @@ async function handle(request, env, path) {
     const h = await env.DB.prepare('SELECT pw_hash FROM households WHERE id = ?').bind(hid).first();
     if (!(await verifyPassword(String(b.password || ''), h.pw_hash))) return fail(401, 'That password isn’t right.');
     const t = Date.now();
+    for (const u of await usersOf(env, hid)) await forgetPlayerPictures(env, u.id).catch(() => {});
     await env.DB.batch([
       forgetHousehold(env, hid),
       env.DB.prepare(`UPDATE players SET display_name = 'Deleted player', household_id = NULL, deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE household_id = ?`).bind(t, t, hid),
@@ -219,6 +223,8 @@ async function handle(request, env, path) {
     ]);
     return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, null) });
   }
+
+  if (path.startsWith('/pictures/')) return handlePictures(request, env, hid, path);
 
   if (path === '/data' && method === 'GET') {
     return json(await getData(env, hid, new URL(request.url).searchParams.get('since')));
@@ -236,7 +242,10 @@ export async function handleAccount(request, env) {
   if (!url.pathname.startsWith('/account/api/')) return null;
   // Only JSON from this site's own pages (with SameSite cookies, this keeps
   // other sites from posting as a signed-in household).
-  if (request.method !== 'GET' && !(request.headers.get('Content-Type') || '').includes('application/json')) {
+  // Drawing's pictures are sent as images, which a form can't post either.
+  const type = request.headers.get('Content-Type') || '';
+  const picture = request.method === 'PUT' && url.pathname.startsWith('/account/api/pictures/') && /^image\//.test(type);
+  if (request.method !== 'GET' && !picture && !type.includes('application/json')) {
     return fail(415, 'Send JSON.');
   }
   try {

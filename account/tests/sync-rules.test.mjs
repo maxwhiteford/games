@@ -61,6 +61,33 @@ test('only listed keys are kept in step', () => {
   assert.ok(ruleFor('nonogram.v1', 'game.heart-7'));
   assert.equal(ruleFor('chess.v1', 'pending'), null, 'results waiting to upload stay on the device');
   assert.equal(ruleFor('chess.v1', 'player'), null);
-  assert.equal(ruleFor('hangman.v1', 'settings'), null);
+  assert.equal(ruleFor('hangman.v1', 'probe'), null);
+  assert.equal(ruleFor('mystery.v1', 'settings'), null);
   for (const g of Object.keys(GAMES)) assert.match(g, /^[a-z]+\.v\d+$/);
+});
+
+test('Hangman lists: added on either device kept, removed on either device stays removed', () => {
+  const rule = ruleFor('hangman.v1', 'games');
+  const g = (id, t) => ({ id, t });
+  const base = [g('a', 1), g('b', 2)];
+  // Here: b removed (a quit game), c added. There: d added.
+  assert.deepEqual(rule(base, [g('a', 1), g('c', 3)], [g('a', 1), g('b', 2), g('d', 4)]).value.map((x) => x.id), ['a', 'c', 'd']);
+  // Scores reset here (null) while the other device played one more game.
+  assert.deepEqual(rule(base, null, [...base, g('e', 5)]).value.map((x) => x.id), ['e']);
+  // Reset on both: stays empty.
+  assert.equal(rule(base, null, null).value, null);
+  // Never in step: everything from both.
+  assert.deepEqual(rule(null, [g('x', 2)], [g('y', 1)]).value.map((x) => x.id), ['y', 'x']);
+  // A player renamed here keeps the new name.
+  const players = ruleFor('hangman.v1', 'players');
+  assert.deepEqual(players([{ id: 'p', name: 'Al' }], [{ id: 'p', name: 'Alf' }], [{ id: 'p', name: 'Al' }]).value, [{ id: 'p', name: 'Alf' }]);
+});
+
+test('Tug of War: each kind of sums keeps the copy practised most recently', () => {
+  const rule = ruleFor('tug.v1', 'levels');
+  const base = { add: { level: 2, at: 1 } };
+  const here = { add: { level: 4, at: 5 }, times: { level: 1, at: 2 } };
+  const there = { add: { level: 3, at: 6 }, take: { level: 2, at: 3 } };
+  assert.deepEqual(rule(base, here, there).value, { add: { level: 3, at: 6 }, take: { level: 2, at: 3 }, times: { level: 1, at: 2 } });
+  assert.equal(ruleFor('tug.v1', 'misses') !== null, true);
 });

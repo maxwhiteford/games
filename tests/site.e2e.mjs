@@ -326,8 +326,10 @@ test('Backgammon: play the computer by tapping, undo, and it answers', async () 
 test('Backgammon: two players on one device keep a running score', async () => {
   const { context, page, errors } = await openBackgammon();
   await page.getByRole('button', { name: /Two players, this device/ }).click();
-  await page.getByLabel('White player’s name').fill('Ann');
-  await page.getByLabel('Black player’s name').fill('Ben');
+  // A device with one player: White is them, Black is someone else by name.
+  await page.getByRole('combobox', { name: 'White' }).selectOption({ label: 'Someone else…' });
+  await page.getByRole('textbox', { name: 'White: name' }).fill('Ann');
+  await page.getByRole('textbox', { name: 'Black: name' }).fill('Ben');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByRole('button', { name: 'Roll to start' }).click();
   for (let turn = 0; turn < 3; turn++) {
@@ -487,8 +489,9 @@ test('Word Tiles: people on this device only see their own tiles', async () => {
   const { context, page, errors } = await open('/words/');
   await page.getByRole('button', { name: /Players on this device/ }).click();
   await page.getByRole('radio', { name: '2 players' }).click();
-  await page.getByRole('textbox', { name: 'Player 1’s name' }).fill('Ann');
-  await page.getByRole('textbox', { name: 'Player 2’s name' }).fill('Ben');
+  await page.getByRole('combobox', { name: 'Player 1' }).selectOption({ label: 'Someone else…' });
+  await page.getByRole('textbox', { name: 'Player 1: name' }).fill('Ann');
+  await page.getByRole('textbox', { name: 'Player 2: name' }).fill('Ben');
   await page.getByRole('button', { name: 'Start' }).click();
 
   // Ann's tiles are hidden until she asks to see them.

@@ -428,3 +428,6 @@ kbd {
 }
 .text-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 select.text-input { padding-right: 8px; }
+.player-slot { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.player-slot > * { flex: 1 1 140px; min-width: 0; }
+.player-slot > [hidden] { display: none; }

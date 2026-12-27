@@ -36,7 +36,9 @@ const getMeta = (p, g, k) => parse(raw(metaKey(p, g, k))) || { v: 0, base: null 
 const setMeta = (p, g, k, m) => setRaw(metaKey(p, g, k), JSON.stringify(m));
 const players = () => new Set(household().users.map((u) => u.id));
 
-let open = null;       // { player, game }: the game on this page, whose data is in memory
+let open = null;       // { player, game, watch }: the game on this page, whose data is in memory
+let changedHere = [];  // keys changed by the latest sync: [{ player, game, key }]
+const listeners = new Set();
 let started = true;    // false while a game waits for its first sync
 let mustReload = false;
 let resolver = async () => 'local';
@@ -65,7 +67,8 @@ async function take(item) {
   }
   setMeta(player, game, key, { v: version, base: value });
   if (next !== local) {
-    if (started && open && open.player === player && open.game === game) {
+    changedHere.push({ player, game, key });
+    if (started && open && open.player === player && open.game === game && open.watch(key)) {
       // The game on screen has this in memory: stop it saving over the new copy.
       freezeWrites();
       mustReload = true;
@@ -129,12 +132,18 @@ async function push({ keepalive = false } = {}) {
 
 async function run() {
   if (!isSignedIn() || !navigator.onLine) return;
+  changedHere = [];
   try {
     await pull();
     await push();
   } catch { /* offline or signed out: try again later */ }
-  if (mustReload) location.reload();
+  if (mustReload) { location.reload(); return; }
+  if (changedHere.length) for (const fn of listeners) { try { fn(changedHere); } catch { /* keep going */ } }
 }
+
+// Told, after each sync, which saved keys it changed on this device.
+// Returns a function that stops telling it.
+export const onSynced = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
 let running = null;
 let again = false;
@@ -177,8 +186,11 @@ function listen() {
 
 // For a game: call before it reads its saves. Waits for the first sync, but
 // not for long, so a slow connection never holds the game up.
-export async function syncAtStart(gameKey, { timeout = 2500 } = {}) {
-  open = { player: currentUser().id, game: gameKey };
+// `watch(key)` says which of the game's keys it holds in memory (all, unless
+// it says otherwise): a change to one of those from another device reloads
+// the page.
+export async function syncAtStart(gameKey, { timeout = 2500, watch = () => true } = {}) {
+  open = { player: currentUser().id, game: gameKey, watch };
   listen();
   if (!isSignedIn() || !navigator.onLine) return;
   started = false;

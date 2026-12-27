@@ -9,8 +9,8 @@
 // None of these are rated. Results of games on this device stay on it.
 
 import { h, icon, sheet, toast, confirm, registerServiceWorker } from '../../shared/ui.js';
-import { userStorage, currentUser } from '../../account/household.js';
-import { userChip, keepFresh } from '../../account/ui.js';
+import { userStorage, currentUser, users } from '../../account/household.js';
+import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
 import * as E from './engine.js';
 import { BoardView, tile } from './board.js';
@@ -167,26 +167,37 @@ async function startComputerGame() {
 }
 
 async function startLocalGame() {
-  const last = store.get('localNames', [myName(), 'Player 2']);
+  // Who sat down last time: household players by id, anyone else by name.
+  const last = store.get('localSeats', null)
+    || (store.get('localNames', null) || []).map((name) => ({ id: users().find((u) => u.name === name)?.id || null, name }));
   let count = Math.min(4, Math.max(2, last.length));
-  const inputs = [0, 1, 2, 3].map((i) => h('input.text-input', { maxlength: 20, value: last[i] || `Player ${i + 1}`, 'aria-label': `Player ${i + 1}’s name` }));
+  const seats = [];
+  for (let i = 0; i < 4; i++) {
+    const was = last[i] || (i === 0 ? { id: playerId(), name: myName() } : nextPlayer(seats.map((s) => s.start)) || { id: null, name: `Player ${i + 1}` });
+    seats.push({ start: was.id, ...playerSlot({ ...was, label: `Player ${i + 1}` }) });
+  }
   const fields = h('div.fields');
   const seg = h('div.seg', { role: 'radiogroup', 'aria-label': 'Number of players' });
   const draw = () => {
     seg.replaceChildren(...[2, 3, 4].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(n === count), class: n === count ? 'on' : '', onclick: () => { count = n; draw(); } }, `${n} players`)));
-    fields.replaceChildren(...inputs.slice(0, count).map((inp, i) => h('label.field', h('span', String(i + 1)), inp)));
+    fields.replaceChildren(...seats.slice(0, count).map((seat, i) => h('div.field', h('span', String(i + 1)), seat.el)));
   };
   draw();
   const ok = await sheet({
     title: 'Players on this device',
-    body: h('div.local-form', h('p.muted', 'Pass the device round. Each player’s tiles stay hidden until they tap to see them. Player 1 starts.'), seg, fields),
+    body: h('div.local-form', h('p.muted', 'Pass the device round. Each player’s tiles stay hidden until they tap to see them. Player 1 starts. The result is saved for each of your household’s players who play.'), seg, fields),
     actions: [{ label: 'Cancel', value: false }, { label: 'Start', value: true, primary: true }],
   });
   if (!ok) return;
-  const names = inputs.slice(0, count).map((inp, i) => inp.value.trim().slice(0, 20) || `Player ${i + 1}`);
+  const chosen = seats.slice(0, count).map((seat) => seat.value());
+  // A household player can only sit once.
+  chosen.forEach((c, i) => { if (c.id && chosen.slice(0, i).some((d) => d.id === c.id)) chosen[i] = { id: null, name: c.name }; });
+  const names = chosen.map((c, i) => c.name || `Player ${i + 1}`);
   names.forEach((n, i) => { if (names.slice(0, i).some((m) => m.toLowerCase() === n.toLowerCase())) names[i] = `${n} ${i + 1}`; });
+  const ids = chosen.map((c) => c.id);
+  store.set('localSeats', names.map((name, i) => ({ id: ids[i], name })));
   store.set('localNames', names);
-  store.set('local', { id: crypto.randomUUID(), game: E.newGame(names), shown: -1 });
+  store.set('local', { id: crypto.randomUUID(), ids, game: E.newGame(names), shown: -1 });
   if (location.hash === '#local') route(); else location.hash = 'local';
 }
 
@@ -774,15 +785,19 @@ class LocalGame extends Table {
 
   async finish() {
     const g = this.game;
-    const results = store.get('results', []);
-    if (!results.some((r) => r.id === this.saved.id)) {
-      results.unshift({ id: this.saved.id, names: g.names, scores: g.scores, winners: g.winners, at: Date.now() });
-      store.set('results', results.slice(0, 20));
+    // The result goes in the history of whoever is playing on this device, and
+    // of each household player who sat down.
+    const result = { id: this.saved.id, names: g.names, scores: g.scores, winners: g.winners, at: Date.now() };
+    const who = new Set([playerId(), ...(this.saved.ids || []).filter((id) => id && users().some((u) => u.id === id))]);
+    for (const id of who) {
+      const theirs = id === playerId() ? store : userStorage('words.v1', id);
+      const results = theirs.get('results', []);
+      if (!results.some((r) => r.id === result.id)) theirs.set('results', [result, ...results].slice(0, 20));
+      theirs.set('played', true);
     }
-    store.set('played', true);
     const choice = await this.showResult();
     if (choice === 'again') {
-      store.set('local', { id: crypto.randomUUID(), game: E.newGame(g.names), shown: -1 });
+      store.set('local', { id: crypto.randomUUID(), ids: this.saved.ids, game: E.newGame(g.names), shown: -1 });
       route();
     } else if (choice === 'home') location.hash = '';
   }

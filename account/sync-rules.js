@@ -84,6 +84,30 @@ export const byId = (idKey, keep, at = 'at') => (b, l, r) => {
   return { value: [...all.values()].sort((x, y) => (y[at] || 0) - (x[at] || 0)).slice(0, keep) };
 };
 
+// A list of records with an id, where removing counts too (Hangman's scores
+// can be reset, and a quit game's words dropped): records added on either
+// device are kept, and records removed on either device stay removed. Where
+// both have the same record, the copy changed here wins. Kept in order of
+// `order` (oldest first), at most `keep`.
+export const list3 = (idOf, { keep = Infinity, order = () => 0 } = {}) => (b, l, r) => {
+  if (l == null && r == null) return { value: null };
+  const index = (list) => new Map((list || []).map((x) => [idOf(x), x]));
+  const B = index(b), L = index(l), R = index(r);
+  const out = new Map();
+  for (const [id, x] of R) if (!(B.has(id) && !L.has(id))) out.set(id, x);
+  for (const [id, x] of L) if (!(B.has(id) && !R.has(id)) && (!R.has(id) || changed(x, B.get(id)))) out.set(id, x);
+  const list = [...out.values()].sort((x, y) => order(x) - order(y));
+  return { value: list.length || (l && l.length) || (r && r.length) ? list.slice(-keep) : (l ?? r) };
+};
+
+// One of Drawing's pictures (see pictures.js): changed on both devices, the
+// later one. Deleted on one and changed on the other, the changed one.
+export const newest = (b, l, r) => {
+  const g = game(b, l, r);
+  if (!g.conflict) return g;
+  return { value: (l.updatedAt || 0) >= (r.updatedAt || 0) ? l : r };
+};
+
 // The better of the two copies, by `score` (Word Tiles' best word).
 export const best = (score) => (b, l, r) => ({ value: l == null ? r : r == null ? l : score(l) >= score(r) ? l : r });
 
@@ -111,10 +135,39 @@ export const pairRecords = (b, l, r) => {
   return { value: out.sort((x, y) => y.at - x.at).slice(0, 20) };
 };
 
+const t = (x) => x.t || x.createdAt || 0;
+
 // ---------- What each game keeps in step ----------
 // Keys ending in ".*" match any key that starts with what comes before.
 
 export const GAMES = {
+  'drawing.v1': {
+    name: 'Drawing',
+    keys: { tools: fields, 'pic.*': newest },
+  },
+  'tug.v1': {
+    name: 'Tug of War',
+    keys: {
+      settings: fields,
+      setup: lww,
+      // Per kind of sums practised: the copy practised most recently.
+      levels: (b, l, r) => {
+        const merged = eachKey((bb, ll, rr) => (ll == null ? rr : rr == null ? ll : (ll.at || 0) >= (rr.at || 0) ? ll : rr))(b, l, r).value;
+        return { value: merged && Object.fromEntries(Object.entries(merged).sort((x, y) => (y[1]?.at || 0) - (x[1]?.at || 0)).slice(0, 20)) };
+      },
+      misses: lww,
+    },
+  },
+  'hangman.v1': {
+    name: 'Hangman',
+    keys: {
+      settings: fields,
+      current: game,
+      players: list3((p) => p.id, { order: (p) => p.createdAt || 0 }),
+      log: list3((e) => `${e.t}|${e.gameId}|${e.guesser}|${e.word}`, { keep: 5000, order: t }),
+      games: list3((g) => g.id, { keep: 1000, order: t }),
+    },
+  },
   'sudoku.v1': {
     name: 'Sudoku',
     keys: {
@@ -134,7 +187,7 @@ export const GAMES = {
   },
   'backgammon.v1': {
     name: 'Backgammon',
-    keys: { ai: game, local: game, records: pairRecords, played: either, localNames: lww, cube: lww, lbHousehold: lww },
+    keys: { ai: game, local: game, records: pairRecords, played: either, localNames: lww, localSeats: lww, cube: lww, lbHousehold: lww },
   },
   'words.v1': {
     name: 'Word Tiles',
@@ -148,6 +201,7 @@ export const GAMES = {
       played: either,
       level: lww,
       localNames: lww,
+      localSeats: lww,
     },
   },
 };

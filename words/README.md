@@ -3,12 +3,12 @@
 A crossword game with letter tiles, for ages 10 and up, at `/words/` on the games site. It is an original game in the style of the classic crossword tile games. It has its own board (13 × 13, with its own pattern of bonus squares), its own tile set and its own name.
 
 - **Play the computer.** Easy, Medium or Hard. Works offline.
-- **Players on this device.** Two to four people pass one phone or tablet round. Between turns, the rack is covered until the next player taps to see their tiles. Works offline.
+- **Players on this device.** Two to four people pass one phone or tablet round. Each seat is one of the household's players or someone else, by name, and the result goes in the history of each household player who played. Between turns, the rack is covered until the next player taps to see their tiles. Works offline.
 - **Play a friend online.** You get a link to send; whoever opens it plays you live on their own device. The server deals the tiles and checks every word, so neither player can see the other's tiles or cheat.
 - **How to play.** An illustrated guide for people who have never played (`js/guide.js`).
 - **Help while playing.** The score of a word shows before you play it, and words that aren't in the list are marked in red. Tap a tile then a square, drag tiles, or on a keyboard tap a square and type. Against the computer, the light bulb lays out its best move for you.
 
-Nothing is rated. Results of games against the computer (wins, losses and best scores per level) and of games on this device stay on the device. Everything is saved for the household's current player (see `../account/README.md`), whose name is the one friends see online.
+Nothing is rated. Results of games against the computer (wins, losses and best scores per level) and of games on this device are saved on the device, and follow the player to their other devices when the household is signed in. Everything is saved for the household's current player (see `../account/README.md`), whose name is the one friends see online.
 
 ## Rules
 

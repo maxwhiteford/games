@@ -3,6 +3,7 @@
 import { h, header, icon, avatar, modeIcon } from '../ui.js';
 import { PLAYER_COLORS } from '../store.js';
 import { defaultRounds } from '../modes.js';
+import { users } from '../../../account/household.js';
 
 const MIN = 2;
 const MAX = 6;
@@ -67,7 +68,10 @@ export function friendsSetup(app, params) {
   });
 
   const inGame = new Set(s.rows.map((r) => clean(r.name).toLowerCase()).filter(Boolean));
-  const chips = saved.filter((p) => !inGame.has(p.name.toLowerCase())).slice(0, 8);
+  // People who played here before, then the household's other players.
+  const known = new Set(saved.map((p) => p.name.toLowerCase()));
+  const family = users().filter((u) => !known.has(u.name.toLowerCase())).map((u, i) => ({ name: clean(u.name), color: (saved.length + i) % PLAYER_COLORS.length }));
+  const chips = [...saved, ...family].filter((p) => !inGame.has(p.name.toLowerCase())).slice(0, 8);
   const addSaved = (p) => {
     const empty = s.rows.find((r) => !r.name.trim());
     if (empty) empty.name = p.name;
@@ -99,7 +103,7 @@ export function friendsSetup(app, params) {
       onclick: () => { s.rows.push({ name: '' }); app.rerender(); queueMicrotask(() => document.querySelector(`[data-key="name-${n}"]`)?.focus()); },
     }, icon('plus', 20), 'Add a player'),
     chips.length > 0 && n <= MAX && h('div.before',
-      h('span', 'Played here before:'),
+      h('span', 'Quick add:'),
       chips.map((p) => h('button.before-chip', {
         type: 'button', 'aria-label': `Add ${p.name}`, disabled: n >= MAX && !s.rows.some((r) => !r.name.trim()),
         onclick: () => addSaved(p),

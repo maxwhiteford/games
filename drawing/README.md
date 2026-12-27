@@ -4,7 +4,7 @@ Draw with your finger. There are six tools (pencil, crayon, marker, paint brush,
 The canvas fills the screen. The round button in the bottom-left corner opens the tools and sizes, and the one in the bottom-right opens the colours.
 While a finger is drawing, all the buttons hide and can't be pressed, so a stroke that passes over one keeps drawing. They come back half a second after the finger lifts.
 Every drawing saves by itself as you go. Home lists your drawings, newest first, so you can carry on with one or start a new one.
-There are no accounts. Everything is saved in the browser on this device, and the game works offline once it has loaded.
+Everything is saved in the browser on this device, separately for each of the household's players, and the game works offline once it has loaded. When the household is signed in, each player's drawings follow them to their other devices (`../account/pictures.js`; see `../account/README.md`).
 
 ## How it is built
 

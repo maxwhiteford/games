@@ -20,7 +20,7 @@ Play the computer (Buddy), or a friend on the same phone, taking turns. Each pla
 
 - Plain HTML, CSS and JavaScript modules. There is no build step.
 - `js/engine.js` holds the rules, sums and hints: pure functions with no screen code. `js/art.js` draws the pictures, and `js/app.js` has the screens and runs a game.
-- `js/store.js` saves each household player's sums, levels and mistakes on this device, under `u.<player id>.tug.v1.`. In a game between two players, both are saved. A guest saves nothing. A game in progress is not saved.
+- `js/store.js` saves each household player's sums, levels and mistakes on this device, under `u.<player id>.tug.v1.`. In a game between two players, both are saved. A guest saves nothing. A game in progress is not saved. When the household is signed in, all of it follows each player to their other devices (see `../account/README.md`).
 - Offline play comes from the site's one service worker, `/sw.js`.
 
 ## Changing a file

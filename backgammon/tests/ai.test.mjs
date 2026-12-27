@@ -44,7 +44,8 @@ test('every level always plays a legal turn, through whole games', () => {
     const g = newGame();
     rollOpening(g);
     const s = strengthFromRating(rating);
-    for (let n = 0; n < 400 && g.phase !== 'over'; n++) {
+    // Two weak players can take a while: at 500, games of 800+ steps happen.
+    for (let n = 0; n < 5000 && g.phase !== 'over'; n++) {
       if (g.phase === 'roll') { roll(g); continue; }
       const t = chooseTurn(g.pos, g.turn, diceList(g.dice), s);
       const legal = new Set(legalTurns(g.pos, g.turn, diceList(g.dice)).map((x) => posKey(x.pos)));

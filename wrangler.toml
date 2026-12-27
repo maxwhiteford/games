@@ -46,3 +46,10 @@ class_name = "WordsRoom"
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["WordsRoom"]
+
+# Drawing: each player's pictures, so they follow them to every device
+# (account/server/pictures.js). Create the bucket once before deploying:
+#   npx wrangler r2 bucket create games-pictures
+[[r2_buckets]]
+binding = "PICTURES"
+bucket_name = "games-pictures"

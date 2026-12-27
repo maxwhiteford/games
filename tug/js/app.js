@@ -2,6 +2,7 @@
 
 import { startOffline } from '../../shared/offline.js';
 import { currentUser, users } from '../../account/household.js';
+import { syncAtStart } from '../../account/sync.js';
 import * as E from './engine.js';
 import * as S from './store.js';
 import { createSound } from './sound.js';
@@ -10,6 +11,10 @@ import { h, icon, initial, possessive, confetti } from './ui.js';
 
 const root = document.getElementById('app');
 const me = currentUser();
+// Signed in, first fetch the household's latest saves from their other
+// devices. Each player's progress is read fresh when a game starts, so a
+// change arriving mid-game needs no reload.
+await syncAtStart('tug.v1', { watch: () => false });
 const myBox = S.playerStore(me.id);
 const GUEST = { id: null, name: 'Guest' };
 const BUDDY = 'Buddy';

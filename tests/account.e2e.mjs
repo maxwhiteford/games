@@ -279,13 +279,19 @@ async function onServer(page, game, key, check = (v) => v != null) {
   const end = Date.now() + 20000;
   for (;;) {
     const { items } = await (await page.request.get(BASE + '/account/api/data?since=0')).json();
-    const it = items.find((x) => x.game === game && x.key === key);
+    const it = items.find((x) => x.game === game && (typeof key === 'function' ? key(x.key) : x.key === key) && check(JSON.parse(x.value)));
     if (it && check(JSON.parse(it.value))) return JSON.parse(it.value);
     if (Date.now() > end) throw new Error(`${game} ${key} never reached the server`);
     await page.waitForTimeout(500);
   }
 }
 
+// Squares are counted as they are on the page, which is box by box. A saved
+// game keeps them row by row: this gives a square's place there.
+const savedAt = (i) => {
+  const box = Math.floor(i / 9), k = i % 9;
+  return (Math.floor(box / 3) * 3 + Math.floor(k / 3)) * 9 + (box % 3) * 3 + (k % 3);
+};
 const sudokuCell = (page, i) => page.locator('.board .cell').nth(i);
 const firstEmpty = (page) => page.locator('.board .cell').evaluateAll((cs) => cs.findIndex((c) => !/given/.test(c.getAttribute('aria-label')) && /empty/.test(c.getAttribute('aria-label'))));
 
@@ -297,7 +303,7 @@ test('a Sudoku started on one device carries on on another', async () => {
   await sudokuCell(a.page, i).click();
   await a.page.getByRole('button', { name: '7', exact: true }).click();
   await a.page.goto(BASE + '/', { waitUntil: 'networkidle' }); // leaving sends it
-  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[i] === 7);
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[savedAt(i)] === 7);
 
   await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
   assert.equal(await b.page.locator('dialog[open]').count(), 0, 'no level picker: the game carries on');
@@ -326,7 +332,7 @@ test('a game changed on two devices out of step asks which to keep', async () =>
   }
   await a.context.setOffline(false);
   await a.page.reload({ waitUntil: 'networkidle' });
-  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[i] === 3);
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[savedAt(i)] === 3);
   await b.context.setOffline(false);
   await b.page.reload();
   const ask = b.page.locator('dialog', { hasText: 'Which Sudoku game?' });
@@ -363,6 +369,121 @@ test('Chess against the computer resumes on another device, and settings follow 
   await b.page.getByRole('button', { name: 'Menu' }).click();
   await b.page.locator('dialog').getByRole('button', { name: /Settings/ }).click();
   assert.equal(await b.page.locator('dialog').getByRole('checkbox').last().isChecked(), !wasOn);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+// ---------- Household players on one device ----------
+
+test('Backgammon on one device between two household players counts towards both ratings', async () => {
+  const { context, page, errors } = await open('/account/');
+  await page.getByRole('textbox', { name: 'New player’s name' }).fill('Kit');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.locator('.player-row', { hasText: 'Kit' }).waitFor();
+  await createHousehold(page, { name: 'Jo' });
+  const { users, current } = await household(page);
+  const jo = users.find((u) => u.name === 'Jo'), kit = users.find((u) => u.name === 'Kit');
+  assert.equal(current, jo.id);
+
+  await page.goto(BASE + '/backgammon/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Two players, this device/ }).click();
+  // Jo is playing, so Jo is White, and the household's next player is Black.
+  assert.equal(await page.getByRole('combobox', { name: 'White' }).inputValue(), jo.id);
+  assert.equal(await page.getByRole('combobox', { name: 'Black' }).inputValue(), kit.id);
+  await page.getByText('counts towards both their ratings').waitFor();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: 'Roll to start' }).click();
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.locator('dialog.sheet').getByRole('button', { name: 'Resign' }).click();
+  const result = page.locator('dialog.sheet', { hasText: 'Ratings:' });
+  await result.waitFor();
+  assert.match(await result.textContent(), /Jo [+-]\d+, now \d+ · Kit [+-]\d+, now \d+/);
+  await result.getByRole('button', { name: 'Home' }).click();
+
+  // Both have played one rated game; the history shows it.
+  const { leaderboard } = await (await page.request.get(BASE + '/backgammon/api/leaderboard?household=1')).json();
+  assert.deepEqual(leaderboard.map((p) => [p.display_name, p.games_played]).sort(), [['Jo', 1], ['Kit', 1]]);
+  await page.locator('.row', { hasText: 'v Kit' }).waitFor();
+
+  // Someone from outside the household can't be rated against.
+  const res = await page.request.post(BASE + '/backgammon/api/game/local/finish', {
+    data: { gameId: 'e2e-local-forged-1', players: [jo.id, 'someone-elses-player'], winner: 0, points: 1 },
+  });
+  assert.equal(res.status(), 403);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Word Tiles on one device saves the result for each household player who played', async () => {
+  const { context, page, errors } = await open('/account/');
+  await page.getByRole('textbox', { name: 'New player’s name' }).fill('Lu');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.locator('.player-row', { hasText: 'Lu' }).waitFor();
+  await rename(page, 'Mo');
+  const { users } = await household(page);
+  const lu = users.find((u) => u.name === 'Lu');
+  await page.goto(BASE + '/words/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Players on this device/ }).click();
+  await page.getByRole('radio', { name: '2 players' }).click();
+  assert.equal(await page.getByRole('combobox', { name: 'Player 2' }).inputValue(), lu.id);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: /^Show Mo/ }).click();
+  await page.getByRole('button', { name: /^More/ }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'End game' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'End game' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Play again' }).waitFor();
+  const results = await page.evaluate((id) => JSON.parse(localStorage.getItem(`u.${id}.words.v1.results`)), lu.id);
+  assert.deepEqual(results?.[0]?.names, ['Mo', 'Lu']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// ---------- Hangman and Drawing on every device ----------
+
+test('Hangman’s scores follow the player to another device', async () => {
+  const { a, b } = await twoDevices();
+  const id = (await household(a.page)).current;
+  // A game finished on device A (as Hangman saves it).
+  await a.page.evaluate((key) => localStorage.setItem(key, JSON.stringify([{ id: 'e2e-hm-1', t: 1, mode: 'circle', players: ['x'], rounds: 1, scores: [3], winners: [0] }])), `u.${id}.hangman.v1.games`);
+  await a.page.goto(BASE + '/hangman/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'hangman.v1', 'games');
+  await b.page.goto(BASE + '/hangman/', { waitUntil: 'networkidle' });
+  const games = await b.page.evaluate((key) => JSON.parse(localStorage.getItem(key)), `u.${id}.hangman.v1.games`);
+  assert.equal(games?.[0]?.id, 'e2e-hm-1');
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('a drawing made on one device appears on another, and deleting it deletes it there too', async () => {
+  const { a, b } = await twoDevices();
+  await a.page.goto(BASE + '/drawing/', { waitUntil: 'networkidle' });
+  await a.page.getByRole('button', { name: 'New drawing', exact: true }).click();
+  await a.page.locator('.draw[data-ready="true"]').waitFor();
+  const box = await a.page.locator('canvas.live').boundingBox();
+  await a.page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5);
+  await a.page.mouse.down();
+  await a.page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.5, { steps: 12 });
+  await a.page.mouse.up();
+  await a.page.locator('.status[data-kind="saved"]').waitFor({ timeout: 5000 });
+  await a.page.getByRole('button', { name: 'Back to my drawings', exact: true }).click(); // closing it sends it
+  const entry = await onServer(a.page, 'drawing.v1', (k) => k.startsWith('pic.'), (v) => v && !v.deleted);
+
+  await b.page.goto(BASE + '/drawing/', { waitUntil: 'networkidle' });
+  await b.page.locator('.card').first().waitFor({ timeout: 15000 });
+  assert.equal(await b.page.locator('.card').count(), 1);
+  assert.ok(await b.page.locator('.card img').first().getAttribute('src'), 'with its picture');
+
+  // Delete it on A: it goes from B the next time B looks.
+  await a.page.getByRole('button', { name: /^Options for drawing/ }).click();
+  await a.page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await a.page.getByRole('button', { name: 'Yes, delete it' }).click();
+  await onServer(a.page, 'drawing.v1', `pic.${entry.id}`, (v) => v?.deleted);
+  await b.page.reload({ waitUntil: 'networkidle' });
+  await b.page.locator('.card').first().waitFor({ state: 'detached', timeout: 15000 });
   assert.deepEqual(a.errors, []);
   assert.deepEqual(b.errors, []);
   await a.context.close();
