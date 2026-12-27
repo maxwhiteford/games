@@ -81,7 +81,9 @@ test('sums get harder after right answers and easier after wrong ones', () => {
 });
 
 test('a missed sum comes back two turns later, and is remembered for next time', () => {
-  let g = E.nextSum(duo());
+  // A fixed first sum: a random one could be the very sum that rng 0.9 gives
+  // below, which would make "not the very next turn" fail by chance.
+  let g = E.nextSum(duo(), () => 0.1);
   const { text } = g.sum;
   g = E.answer(g, 1).game;
   assert.equal(E.sumOf(g.players[0].misses[0]).text, text);

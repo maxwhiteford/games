@@ -145,6 +145,19 @@ export const GAMES = {
     name: 'Drawing',
     keys: { tools: fields, 'pic.*': newest },
   },
+  'tug.v1': {
+    name: 'Tug of War',
+    keys: {
+      settings: fields,
+      setup: lww,
+      // Per kind of sums practised: the copy practised most recently.
+      levels: (b, l, r) => {
+        const merged = eachKey((bb, ll, rr) => (ll == null ? rr : rr == null ? ll : (ll.at || 0) >= (rr.at || 0) ? ll : rr))(b, l, r).value;
+        return { value: merged && Object.fromEntries(Object.entries(merged).sort((x, y) => (y[1]?.at || 0) - (x[1]?.at || 0)).slice(0, 20)) };
+      },
+      misses: lww,
+    },
+  },
   'hangman.v1': {
     name: 'Hangman',
     keys: {
