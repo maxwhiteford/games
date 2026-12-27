@@ -39,7 +39,9 @@ export class BackgammonRoom {
     if (!/^[\w-]{8,64}$/.test(playerId)) return new Response('Bad player', { status: 400 });
     // A household user (checked against the session cookie) or a guest.
     let identity;
-    try { identity = await actingAs(request, this.env, playerId); } catch { identity = { status: 'guest' }; }
+    // If that can't be checked, nobody is let in (the page tries again): they
+    // could be asking for someone else's seat.
+    try { identity = await actingAs(request, this.env, playerId); } catch { return new Response('Try again in a moment', { status: 503 }); }
     if (identity.status === 'forbidden') return new Response('Sign in to play as this player', { status: 403 });
     const guestName = String(url.searchParams.get('name') || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 24) || 'Guest';
     if (!this.game) {

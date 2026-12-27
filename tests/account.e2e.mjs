@@ -8,6 +8,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import http from 'node:http';
+import https from 'node:https';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +20,11 @@ const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)/.test(BASE);
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 let browser;
-before(async () => { browser = await chromium.launch(); });
+before(async () => {
+  browser = await chromium.launch();
+  // Wrong passwords count against an address for an hour: start each run afresh.
+  if (LOCAL) try { sql('DELETE FROM login_failures'); } catch { /* a new database has no table yet */ }
+});
 after(async () => { await browser?.close(); });
 
 async function open(path, { width = 390, height = 844 } = {}) {
@@ -189,6 +196,78 @@ test('nobody can play as, or see the games of, another household’s player', as
   await nobody.close();
   await a.context.close();
   await b.context.close();
+});
+
+// Asks to join an online game, and gives the status of the answer (101: let in).
+const joinRoom = (path, cookie) => new Promise((resolve, reject) => {
+  const url = new URL(path, BASE);
+  const req = (url.protocol === 'https:' ? https : http).request(url, {
+    headers: {
+      Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13',
+      'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64'), ...(cookie ? { Cookie: cookie } : {}),
+    },
+  });
+  req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+  req.on('response', (res) => { res.resume(); resolve(res.statusCode); });
+  req.on('error', reject);
+  req.end();
+});
+
+test('nobody can take another household’s seat in an online game', async () => {
+  const { context, page } = await open('/account/');
+  await createHousehold(page, { name: 'Gil' });
+  const gil = (await household(page)).current;
+  const own = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
+  for (const game of ['chess', 'backgammon']) {
+    const seat = `/${game}/ws/${crypto.randomUUID()}?playerId=${gil}`;
+    assert.equal(await joinRoom(seat), 403, `${game}: signed out`);
+    assert.equal(await joinRoom(seat, 'games_session=%'), 403, `${game}: a cookie that can’t be decoded`);
+    assert.equal(await joinRoom(seat, own), 101, `${game}: Gil`);
+  }
+  await context.close();
+});
+
+test('wrong passwords sent all at once still lock the household', async () => {
+  const { context, page } = await open('/account/');
+  const username = await createHousehold(page);
+  const login = (password) => page.request.post(BASE + '/account/api/login', { data: { username, password } });
+  const tries = (await Promise.all(Array.from({ length: 12 }, () => login('wrong-password')))).map((r) => r.status());
+  assert.equal(tries.filter((s) => s === 401).length, 5, `only five were checked: ${tries}`);
+  assert.equal(tries.filter((s) => s === 429).length, 7);
+  assert.equal((await login('password123')).status(), 429);
+  await context.close();
+});
+
+test('the right password on the last try signs in, and clears the count', async () => {
+  const { context, page } = await open('/account/');
+  const username = await createHousehold(page);
+  const login = (password) => page.request.post(BASE + '/account/api/login', { data: { username, password } });
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < 4; i++) assert.equal((await login('wrong-password')).status(), 401);
+    assert.equal((await login('password123')).status(), 200);
+  }
+  await context.close();
+});
+
+test('Chess: someone watching an online game can’t end it', async () => {
+  const a = await open('/chess/');
+  await a.page.locator('.offline-note', { hasText: 'Playing as a guest' }).waitFor();
+  await a.page.getByRole('button', { name: /Play a friend/ }).click();
+  await a.page.waitForURL(/#play\//);
+  const b = await open('/chess/');
+  await b.page.goto(a.page.url());
+  await a.page.locator('.seat .turn', { hasText: 'Your move' }).waitFor({ timeout: 10000 });
+  const c = await open('/chess/');
+  await c.page.goto(a.page.url());
+  await c.page.locator('.seat .turn', { hasText: 'Their move' }).waitFor({ timeout: 10000 });
+  assert.equal(await c.page.getByRole('button', { name: 'Resign' }).count(), 0);
+  assert.equal(await c.page.locator('.seat-name', { hasText: '(you)' }).count(), 0);
+  // The players still can, and the one watching is told who won.
+  await b.page.getByRole('button', { name: 'Resign' }).click();
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  await b.page.locator('dialog.sheet', { hasText: 'You lost' }).waitFor({ timeout: 10000 });
+  await c.page.locator('dialog.sheet', { hasText: 'White wins' }).waitFor({ timeout: 10000 });
+  for (const p of [a, b, c]) { assert.deepEqual(p.errors, []); await p.context.close(); }
 });
 
 test('Chess: an online game between guests is unrated', async () => {

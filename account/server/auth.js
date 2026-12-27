@@ -12,7 +12,9 @@ export function readCookie(request, name = COOKIE) {
   const header = request.headers.get('Cookie') || '';
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
+    if (k !== name) continue;
+    // One that can't be decoded isn't one of ours: the same as having none.
+    try { return decodeURIComponent(v.join('=')); } catch { return null; }
   }
   return null;
 }
