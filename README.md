@@ -10,7 +10,7 @@ A small set of browser games, served from one Cloudflare Worker.
 | Backgammon | `backgammon/` | 10 and up | the server (ratings, games with friends online) and this device (games against the computer and between two players on one device), kept in step through the household's account when signed in |
 | Word Tiles | `words/` | 10 and up | this device, and the household's account when signed in (games online with a friend are held on the server while they last) |
 | Hangman | `hangman/` | 4 to 9 | this device, and the household's account when signed in |
-| Tug of War | `tug/` | 4 to 9 | this device |
+| Tug of War | `tug/` | 4 to 9 | this device, and the household's account when signed in |
 | Drawing | `drawing/` | 4 to 9 | this device, and the household's account when signed in (pictures in R2) |
 
 The home page (`index.html`) asks who's playing, then lists the games in two groups. The whole site installs as one app, "Games", from any page (`manifest.webmanifest`). On Android, a long press on its icon shows a shortcut to each game. Opening any page saves every game, so they all then work offline (apart from playing a friend online, and Chess and Backgammon ratings).

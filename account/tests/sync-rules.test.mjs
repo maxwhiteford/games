@@ -82,3 +82,12 @@ test('Hangman lists: added on either device kept, removed on either device stays
   const players = ruleFor('hangman.v1', 'players');
   assert.deepEqual(players([{ id: 'p', name: 'Al' }], [{ id: 'p', name: 'Alf' }], [{ id: 'p', name: 'Al' }]).value, [{ id: 'p', name: 'Alf' }]);
 });
+
+test('Tug of War: each kind of sums keeps the copy practised most recently', () => {
+  const rule = ruleFor('tug.v1', 'levels');
+  const base = { add: { level: 2, at: 1 } };
+  const here = { add: { level: 4, at: 5 }, times: { level: 1, at: 2 } };
+  const there = { add: { level: 3, at: 6 }, take: { level: 2, at: 3 } };
+  assert.deepEqual(rule(base, here, there).value, { add: { level: 3, at: 6 }, take: { level: 2, at: 3 }, times: { level: 1, at: 2 } });
+  assert.equal(ruleFor('tug.v1', 'misses') !== null, true);
+});
