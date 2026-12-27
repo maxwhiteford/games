@@ -286,6 +286,12 @@ async function onServer(page, game, key, check = (v) => v != null) {
   }
 }
 
+// Squares are counted as they are on the page, which is box by box. A saved
+// game keeps them row by row: this gives a square's place there.
+const savedAt = (i) => {
+  const box = Math.floor(i / 9), k = i % 9;
+  return (Math.floor(box / 3) * 3 + Math.floor(k / 3)) * 9 + (box % 3) * 3 + (k % 3);
+};
 const sudokuCell = (page, i) => page.locator('.board .cell').nth(i);
 const firstEmpty = (page) => page.locator('.board .cell').evaluateAll((cs) => cs.findIndex((c) => !/given/.test(c.getAttribute('aria-label')) && /empty/.test(c.getAttribute('aria-label'))));
 
@@ -297,7 +303,7 @@ test('a Sudoku started on one device carries on on another', async () => {
   await sudokuCell(a.page, i).click();
   await a.page.getByRole('button', { name: '7', exact: true }).click();
   await a.page.goto(BASE + '/', { waitUntil: 'networkidle' }); // leaving sends it
-  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[i] === 7);
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[savedAt(i)] === 7);
 
   await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
   assert.equal(await b.page.locator('dialog[open]').count(), 0, 'no level picker: the game carries on');
@@ -326,7 +332,7 @@ test('a game changed on two devices out of step asks which to keep', async () =>
   }
   await a.context.setOffline(false);
   await a.page.reload({ waitUntil: 'networkidle' });
-  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[i] === 3);
+  await onServer(a.page, 'sudoku.v1', 'current', (g) => g.values?.[savedAt(i)] === 3);
   await b.context.setOffline(false);
   await b.page.reload();
   const ask = b.page.locator('dialog', { hasText: 'Which Sudoku game?' });
