@@ -17,7 +17,7 @@ The home page (`index.html`) asks who's playing, then lists the games in two gro
 
 ## Households and players
 
-Every device has a household of players, and every game saves separately for each player. A household can sign in to an account (one username and password, several players) to share its players and their saved games between devices (Tug of War still saves on each device), keep Chess and Backgammon ratings on the server, and appear on the leaderboards. Signing in is optional: signed out, everything still works, with ratings kept on the device and online games unrated. See `account/README.md`, which also explains how to reset a password by hand (`npm run reset-password -- <username>`).
+Every device has a household of players, and every game saves separately for each player. A household can sign in to an account (one username and password, several players) to share its players and their saved games between devices, keep Chess and Backgammon ratings on the server, and appear on the leaderboards. Signing in is optional: signed out, everything still works, with ratings kept on the device and online games unrated. See `account/README.md`, which also explains how to reset a password by hand (`npm run reset-password -- <username>`).
 
 ## Two styles
 
