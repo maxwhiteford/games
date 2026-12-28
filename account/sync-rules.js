@@ -10,6 +10,11 @@
 // saves (such as Chess's queue of results waiting to be uploaded) stays on
 // the device.
 
+// The most one saved key can be, in bytes, to be kept in step: enough for the
+// longest Hangman history. The database's own limit is 2 MB a row.
+const MAX_BYTES = 1500 * 1000;
+export const tooBig = (text) => text.length * 3 > MAX_BYTES && new TextEncoder().encode(text).length > MAX_BYTES;
+
 const changed = (now, base) => !same(now, base);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 // Equal, whatever order an object's fields are in: a game that is opened and
@@ -116,11 +121,13 @@ export const list3 = (idOf, { keep = Infinity, order = () => 0 } = {}) => (b, l,
 };
 
 // One of Drawing's pictures (see pictures.js): changed on both devices, the
-// later one. Deleted on one and changed on the other, the changed one.
-export const newest = (b, l, r) => {
+// one the server has. pictures.js then sees that this device's picture isn't
+// the one listed, and keeps it as a new drawing. Deleted on one and changed on
+// the other, the changed one.
+export const picture = (b, l, r) => {
   const g = game(b, l, r);
   if (!g.conflict) return g;
-  return { value: (l.updatedAt || 0) >= (r.updatedAt || 0) ? l : r };
+  return { value: r.deleted && !l.deleted ? l : r };
 };
 
 // The better of the two copies, by `score` (Word Tiles' best word).
@@ -158,7 +165,7 @@ const t = (x) => x.t || x.createdAt || 0;
 export const GAMES = {
   'drawing.v1': {
     name: 'Drawing',
-    keys: { tools: fields, 'pic.*': newest },
+    keys: { tools: fields, 'pic.*': picture },
   },
   'tug.v1': {
     name: 'Tug of War',

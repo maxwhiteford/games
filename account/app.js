@@ -8,7 +8,9 @@ import { h, icon, sheet, toast, confirm, registerServiceWorker } from '../shared
 import {
   household, users, currentUser, setCurrentUser, isSignedIn, username, api, applyServer, signOutHere, refresh,
   addLocalUser, renameLocalUser, removeLocalUser, moveUserData, hasData,
+  leftPlayers, leavePlayers, playerJoined,
 } from './household.js';
+import { hasDrawings, moveDrawings } from './drawings.js';
 import { startSync, sync } from './sync.js';
 import { ruleFor } from './sync-rules.js';
 import './ui.js'; // asks which game to keep when two devices played the same one
@@ -31,6 +33,7 @@ function render() {
         h('span.acct-icon', icon('people', 24)),
         h('div', h('h2', 'Players on this device'), h('p.muted', 'Signed out: these players and their games are saved on this device only.'))),
     playersCard(),
+    signedIn ? leftCard() : null,
     signedIn ? null : signInCard(),
     signedIn ? null : createCard(),
     signedIn ? accountCard() : null].filter(Boolean));
@@ -137,8 +140,12 @@ function createCard() {
             const local = users();
             const data = await api('signup', 'POST', { username: name.value, password: pass.value, users: local });
             // A player whose id was already taken got a new one: move their data.
-            for (const u of local) if (data.ids?.[u.id] && data.ids[u.id] !== u.id) moveUserData(u.id, data.ids[u.id]);
             const current = data.ids?.[currentUser().id];
+            leavePlayers(local);
+            for (const u of local) {
+              if (!data.ids?.[u.id]) continue;
+              try { await movePlayer(u.id, data.ids[u.id]); } catch (e2) { toast(`${u.name}: ${e2.message}`); }
+            }
             applyServer(data);
             if (current) setCurrentUser(current);
             render();
@@ -167,41 +174,78 @@ function mergeSamePlayer(key, fromText, toText) {
   } catch { return null; }
 }
 
+// One of this device's players becomes one of the household's. The drawings
+// go first: if they can't be moved, nothing is, and the player is still here
+// to try again.
+async function movePlayer(fromId, toId, options) {
+  await moveDrawings(fromId, toId);
+  moveUserData(fromId, toId, options);
+  playerJoined(fromId);
+}
+
+// The device's own players who have something saved and aren't in the household.
+async function waitingPlayers() {
+  const out = [];
+  for (const u of leftPlayers()) if (hasData(u.id) || await hasDrawings(u.id)) out.push(u);
+  return out;
+}
+
 // After signing in on a device that already had players of its own, asks
 // what to do with each: add them to the household, treat them as one of the
-// household's players (their saved games move across), or leave them.
-async function afterSignIn(before, data) {
-  const local = before.signedIn ? [] : before.users.filter((u) => hasData(u.id) && !data.users.some((x) => x.id === u.id));
-  applyServer(data);
-  if (local.length) {
-    const choices = local.map((u) => {
-      const match = data.users.find((x) => x.name.toLowerCase() === u.name.toLowerCase());
-      const select = h('select.text-input', { 'aria-label': `What to do with ${u.name}` },
-        h('option', { value: 'add' }, 'Add to the household'),
-        data.users.map((x) => h('option', { value: x.id, selected: match?.id === x.id }, `Same person as ${x.name}`)),
-        h('option', { value: 'leave' }, 'Leave on this device'));
-      return { u, select };
-    });
-    await sheet({
-      title: 'Players on this device',
-      body: h('div.merge',
-        h('p.muted', 'This device has players of its own. What should happen to them and their saved games?'),
-        choices.map(({ u, select }) => h('label.field', h('span.field-label', u.name), select))),
-      actions: [{ label: 'Done', value: true, primary: true }],
-      dismissible: false,
-    });
-    for (const { u, select } of choices) {
-      try {
-        if (select.value === 'add') {
-          const r = await api('users', 'POST', { id: u.id, name: u.name });
-          moveUserData(u.id, r.id);
-          applyServer(r);
-        } else if (select.value !== 'leave') {
-          moveUserData(u.id, select.value, { onlyMissing: true, merge: mergeSamePlayer });
-        }
-      } catch (err) { toast(`${u.name}: ${err.message}`); }
-    }
+// household's players (their saves move across), or leave them. Until
+// they join they are remembered (leftPlayers), so nobody is lost if this is
+// interrupted or fails.
+async function askAboutPlayers() {
+  const local = await waitingPlayers();
+  if (!local.length) return;
+  const choices = local.map((u) => {
+    const match = users().find((x) => x.name.toLowerCase() === u.name.toLowerCase());
+    const select = h('select.text-input', { 'aria-label': `What to do with ${u.name}` },
+      h('option', { value: 'add' }, 'Add to the household'),
+      users().map((x) => h('option', { value: x.id, selected: match?.id === x.id }, `Same person as ${x.name}`)),
+      h('option', { value: 'leave' }, 'Leave on this device'));
+    return { u, select };
+  });
+  await sheet({
+    title: 'Players on this device',
+    body: h('div.merge',
+      h('p.muted', 'This device has players of its own. What should happen to them and their saved games? Anyone left on this device can be added later, from this page.'),
+      choices.map(({ u, select }) => h('label.field', h('span.field-label', u.name), select))),
+    actions: [{ label: 'Done', value: true, primary: true }],
+    dismissible: false,
+  });
+  for (const { u, select } of choices) {
+    try {
+      if (select.value === 'add') {
+        const r = await api('users', 'POST', { id: u.id, name: u.name });
+        applyServer(r);
+        await movePlayer(u.id, r.id);
+      } else if (select.value !== 'leave') {
+        await movePlayer(u.id, select.value, { onlyMissing: true, merge: mergeSamePlayer });
+      }
+    } catch (err) { toast(`${u.name}: ${err.message}`); }
   }
+}
+
+// Shown while any of the device's own players haven't joined the household.
+function leftCard() {
+  const section = h('section', { hidden: true });
+  waitingPlayers().then((list) => {
+    if (!list.length) return;
+    section.replaceChildren(
+      h('h2.section-title', 'Only on this device'),
+      h('div.card.form',
+        h('p.muted', `${list.map((u) => u.name).join(', ')}: not in this household. Their saved games are still on this device, and they are its players again if you sign out.`),
+        h('div.form-actions', h('button.btn', { type: 'button', onclick: async () => { await askAboutPlayers(); render(); sync(); } }, 'Add to the household'))));
+    section.hidden = false;
+  });
+  return section;
+}
+
+async function afterSignIn(before, data) {
+  if (!before.signedIn) leavePlayers(before.users.filter((u) => !data.users.some((x) => x.id === u.id)));
+  applyServer(data);
+  await askAboutPlayers();
   render();
   toast(`Signed in to ${username()}.`);
   sync(); // fetch the household's saved games, and send this device's
@@ -242,7 +286,7 @@ async function changePassword({ forced = false } = {}) {
 }
 
 async function signOut() {
-  if (!(await confirm('Sign out on this device?', 'You can sign in again any time. Until then, this device starts with a new player of its own.', { ok: 'Sign out' }))) return;
+  if (!(await confirm('Sign out on this device?', leftPlayers().length ? 'You can sign in again any time. Until then, this device goes back to its own players.' : 'You can sign in again any time. Until then, this device starts with a new player of its own.', { ok: 'Sign out' }))) return;
   try { await api('logout', 'POST', {}); } catch { /* signed out here anyway */ }
   signOutHere();
   render();

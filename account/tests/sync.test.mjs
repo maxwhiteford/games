@@ -11,10 +11,11 @@ function fakeStorage() {
 }
 
 // The server: versions and one counter, as in server/data.js.
-let rows, seq, posts;
+let rows, seq, posts, meReply;
 function server(url, opts = {}) {
   const u = new URL(url, 'http://x');
   const json = (data) => Promise.resolve({ ok: true, status: 200, json: async () => data });
+  if (u.pathname.endsWith('/me')) return meReply ? json(meReply) : Promise.reject(new Error('offline'));
   if (!u.pathname.endsWith('/data')) return json({});
   if ((opts.method || 'GET') === 'GET') {
     const since = Number(u.searchParams.get('since')) || 0;
@@ -56,7 +57,7 @@ async function device() {
 }
 
 beforeEach(() => {
-  rows = new Map(); seq = 0; posts = []; reloads = 0;
+  rows = new Map(); seq = 0; posts = []; reloads = 0; meReply = null;
   globalThis.fetch = server;
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
   globalThis.location = { reload: () => { reloads++; } };
@@ -164,4 +165,33 @@ test('signed out, or offline, nothing is sent', async () => {
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
   await a.run();
   assert.equal(posts.length, 0);
+});
+
+test('the saves of a player added on another device arrive, even if who they are can’t be fetched at first', async () => {
+  const { household } = await import('../household.js');
+  const a = await device();
+  await a.on(() => household());
+  const kit = { player: 'player-two-0002', game: 'nonogram.v1', key: 'solved', value: '{"heart":{"best":60}}', version: 1, seq: ++seq };
+  rows.set('kit', kit);
+  a.set('sudoku.v1', 'settings', { x: 1 });
+  await a.run();
+  assert.equal(a.storage.getItem('u.player-two-0002.nonogram.v1.solved'), null);
+  assert.equal(posts.length, 1, 'this device’s own saves are still sent');
+  meReply = { household: { id: 'h1', username: 'Smiths' }, users: [{ id: PLAYER, name: 'Ann' }, { id: kit.player, name: 'Kit' }] };
+  await a.run();
+  assert.equal(a.storage.getItem('u.player-two-0002.nonogram.v1.solved'), kit.value);
+});
+
+test('a save too big to keep in step doesn’t hold up the others', async () => {
+  const a = await device();
+  a.set('hangman.v1', 'log', [{ word: 'x'.repeat(1500 * 1000) }]);
+  a.set('sudoku.v1', 'settings', { x: 1 });
+  await a.run();
+  assert.deepEqual([...rows.values()].map((r) => r.key), ['settings']);
+});
+
+test('the longest Hangman history is small enough to keep in step', async () => {
+  const { tooBig } = await import('../sync-rules.js');
+  const round = { t: 1766864000000, gameId: 'abcdefgh1234', mode: 'circle', guesser: 'abcdefgh1234', setter: 'abcdefgh1234', word: 'W'.repeat(24), clue: 'c'.repeat(60), wrong: 6, stars: 3, solved: false };
+  assert.equal(tooBig(JSON.stringify(Array(5000).fill(round))), false);
 });

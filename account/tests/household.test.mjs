@@ -99,3 +99,53 @@ test('signing in takes the server’s players; signing out starts a fresh device
   assert.equal(H.users().length, 1);
   assert.notEqual(H.currentUser().id, local.id);
 });
+
+test('players who don’t join the household are remembered, and come back when the device signs out', async () => {
+  const H = await fresh({});
+  const [a, b] = [H.currentUser(), H.addLocalUser('Bo')];
+  H.userStorage('sudoku.v1', b.id).set('stats', { x: 1 });
+  H.leavePlayers([a, b]);
+  H.applyServer({ household: { id: 'h1', username: 'Smiths' }, users: [{ id: 'u1', name: 'Ann' }, { id: a.id, name: 'Player 1' }] });
+  assert.deepEqual(H.leftPlayers(), [{ id: b.id, name: 'Bo' }]);
+  H.signOutHere();
+  assert.deepEqual(H.users(), [{ id: b.id, name: 'Bo' }]);
+  assert.equal(H.currentUser().id, b.id);
+  assert.deepEqual(H.leftPlayers(), []);
+  // Once they have joined, they aren't.
+  H.leavePlayers([b]);
+  H.applyServer({ household: { id: 'h1', username: 'Smiths' }, users: [{ id: 'u1', name: 'Ann' }] });
+  H.playerJoined(b.id);
+  H.signOutHere();
+  assert.equal(H.users()[0].name, 'Player 1');
+});
+
+test('when there is no room to move a save, it stays where it was', async () => {
+  const H = await fresh({});
+  const a = H.currentUser(), b = H.addLocalUser('B');
+  H.userStorage('sudoku.v1', a.id).set('stats', 'mine');
+  const { setItem } = localStorage;
+  localStorage.setItem = (k, v) => { if (k.startsWith(`u.${b.id}.`)) throw new Error('full'); setItem(k, v); };
+  H.moveUserData(a.id, b.id);
+  assert.equal(H.userStorage('sudoku.v1', a.id).get('stats'), 'mine');
+});
+
+test('moving a player’s drawings adds them to the other’s, wherever each is kept', async () => {
+  globalThis.localStorage = fakeStorage({});
+  const H = await import('../household.js');
+  const { moveDrawings, hasDrawings } = await import('../drawings.js');
+  const dbs = new Map();
+  const open = async (name) => {
+    if (!dbs.has(name)) dbs.set(name, new Map());
+    const m = dbs.get(name);
+    return { saved: true, list: async () => [...m.values()].map((x) => x.meta), image: async (id) => m.get(id).blob, save: async (meta, blob) => { m.set(meta.id, { meta, blob }); }, remove: async (id) => { m.delete(id); } };
+  };
+  const first = H.currentUser(); // its drawings are in "drawing"
+  await (await open(H.drawingsDb(first.id))).save({ id: 'd1' }, 'one');
+  await (await open(H.drawingsDb('other'))).save({ id: 'd2' }, 'two');
+  await moveDrawings(first.id, 'other', open);
+  assert.deepEqual([...dbs.get(H.drawingsDb('other')).keys()].sort(), ['d1', 'd2']);
+  assert.equal(await hasDrawings(first.id, open), false);
+  // Somewhere that can't keep them: nothing is removed.
+  await assert.rejects(moveDrawings('other', 'third', async (n) => (n.includes('third') ? { ...(await open(n)), saved: false } : open(n))));
+  assert.equal(await hasDrawings('other', open), true);
+});
