@@ -143,53 +143,46 @@ async function handleApi(request, env, path) {
     const ply = Math.max(0, Math.floor(Number(body.ply)) || 0);
     const aiLevel = Math.max(1, Math.floor(Number(body.aiLevel)) || 1);
 
-    // Record the finished game first, upserting by id so it updates the same
-    // row that was being saved in-progress. The `WHERE games.result IS NULL`
-    // guard means only the request that actually transitions the game to
-    // finished writes — so a duplicate finish (e.g. the same game open in two
-    // tabs) is a no-op here and, crucially, does not re-score the player below.
-    const res = await env.DB.prepare(
-      `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
-        ai_level, result, pgn, ply, white_rating_before, black_rating_before,
-        white_rating_after, black_rating_after, created_at, updated_at, finished_at)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         result = excluded.result, pgn = excluded.pgn, ply = excluded.ply,
-         white_rating_before = excluded.white_rating_before,
-         black_rating_before = excluded.black_rating_before,
-         white_rating_after = excluded.white_rating_after,
-         black_rating_after = excluded.black_rating_after,
-         updated_at = excluded.updated_at, finished_at = excluded.finished_at
-       WHERE games.result IS NULL`
-    ).bind(
-      gameId,
-      body.playerColor === 'w' ? player.id : null,
-      body.playerColor === 'b' ? player.id : null,
-      body.playerColor === 'w' ? player.display_name : 'Computer',
-      body.playerColor === 'b' ? player.display_name : 'Computer',
-      aiLevel, body.result, body.pgn || '', ply,
-      player.rating, player.rating, upd.rating, upd.rating, t, t, t
-    ).run();
-
-    // Already finished (duplicate finish) → don't score it again.
-    if (!(res.meta && res.meta.changes > 0)) {
-      const current = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(player.id).first();
-      return json({ player: current || player });
-    }
-
-    await env.DB.prepare(
-      `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
-        wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ?
-       WHERE id = ?`
-    ).bind(
-      upd.rating, upd.rd,
-      score === 1 ? 1 : 0,
-      score === 0 ? 1 : 0,
-      score === 0.5 ? 1 : 0,
-      t, player.id
-    ).run();
-
-    return json({ player: { ...player, rating: upd.rating, rd: upd.rd } });
+    // The rating and the game are saved together, or not at all, so sending a
+    // result again after a server fault is safe. A game already finished (sent
+    // twice, or open in two tabs) changes neither.
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE players SET rating = ?, rd = ?, games_played = games_played + 1,
+          wins = wins + ?, losses = losses + ?, draws = draws + ?, updated_at = ?
+         WHERE id = ? AND NOT EXISTS (SELECT 1 FROM games WHERE id = ? AND result IS NOT NULL)`
+      ).bind(
+        upd.rating, upd.rd,
+        score === 1 ? 1 : 0,
+        score === 0 ? 1 : 0,
+        score === 0.5 ? 1 : 0,
+        t, player.id, gameId
+      ),
+      // Upserts by id, so it updates the row that was being saved in progress.
+      env.DB.prepare(
+        `INSERT INTO games (id, mode, white_id, black_id, white_name, black_name,
+          ai_level, result, pgn, ply, white_rating_before, black_rating_before,
+          white_rating_after, black_rating_after, created_at, updated_at, finished_at)
+         VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           result = excluded.result, pgn = excluded.pgn, ply = excluded.ply,
+           white_rating_before = excluded.white_rating_before,
+           black_rating_before = excluded.black_rating_before,
+           white_rating_after = excluded.white_rating_after,
+           black_rating_after = excluded.black_rating_after,
+           updated_at = excluded.updated_at, finished_at = excluded.finished_at
+         WHERE games.result IS NULL`
+      ).bind(
+        gameId,
+        body.playerColor === 'w' ? player.id : null,
+        body.playerColor === 'b' ? player.id : null,
+        body.playerColor === 'w' ? player.display_name : 'Computer',
+        body.playerColor === 'b' ? player.display_name : 'Computer',
+        aiLevel, body.result, body.pgn || '', ply,
+        player.rating, player.rating, upd.rating, upd.rating, t, t, t
+      ),
+    ]);
+    return json({ player: await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(player.id).first() });
   }
 
   // Create a PvP room. Returns the room id (used to build a share link).

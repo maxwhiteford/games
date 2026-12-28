@@ -69,11 +69,13 @@ export function getPlayer(env, id) {
   ).bind(id).first();
 }
 
-// Adds a finished game to a player's record.
-export function recordFor(env, id, { rating, rd, won, points }) {
+// Adds a finished game to a player's record. With `game`, only if that game
+// hasn't been saved: run it in one batch with saving it, so that sending a
+// result again after a server fault counts it exactly once.
+export function recordFor(env, id, { rating, rd, won, points }, game = '') {
   return env.DB.prepare(
     `UPDATE bg_ratings SET rating = ?, rd = ?, games_played = games_played + 1,
        wins = wins + ?, losses = losses + ?, points_won = points_won + ?, points_lost = points_lost + ?, updated_at = ?
-     WHERE player_id = ?`
-  ).bind(rating, rd, won ? 1 : 0, won ? 0 : 1, won ? points : 0, won ? 0 : points, Date.now(), id);
+     WHERE player_id = ? AND NOT EXISTS (SELECT 1 FROM bg_games WHERE id = ?)`
+  ).bind(rating, rd, won ? 1 : 0, won ? 0 : 1, won ? points : 0, won ? 0 : points, Date.now(), id, game);
 }

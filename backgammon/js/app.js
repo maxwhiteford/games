@@ -17,6 +17,7 @@
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, currentUser, isSignedIn, users } from '../../account/household.js';
 import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
+import { sendLater } from '../../account/results.js';
 import { syncAtStart } from '../../account/sync.js';
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { BoardView } from './board.js';
@@ -71,24 +72,26 @@ async function syncPlayer() {
   }
 }
 
-// Rated results that finished while offline: games against the computer,
+// Rated results waiting to be sent: games against the computer,
 // and games between two household players on one device (`path` says which).
 const pending = () => (member ? store.get('pending', []) : []);
 // Takes this device's player's new rating from a result's reply.
 const takeResult = (r) => takePlayer(r.player || r.players?.find((p) => p?.id === me.id));
 async function flushPending() {
-  let queue = pending();
+  const queue = pending();
   if (!queue.length) return;
-  for (const body of [...queue]) {
+  let sent = 0;
+  for (const body of queue) {
     try {
       takeResult(await api(body.path || '/game/ai/finish', 'POST', body));
+      sent++;
     } catch (err) {
-      if (!err.status) { online = false; return; }
+      if (!err.status) { online = false; break; }
+      if (await sendLater(err)) continue;
     }
-    queue = queue.filter((b) => b.gameId !== body.gameId);
-    store.set('pending', queue);
+    store.set('pending', pending().filter((b) => b.gameId !== body.gameId));
   }
-  toast('Your offline games have been added to your rating.');
+  if (sent) toast(sent === 1 ? 'A finished game has been added to your rating.' : `${sent} finished games have been added to your rating.`);
   if (!location.hash) renderHome();
 }
 window.addEventListener('online', async () => { online = true; await syncPlayer(); flushPending(); if (!location.hash) renderHome(); });
@@ -759,24 +762,26 @@ class AiGame extends Table {
   async drive() {
     if (this.driving || !this.alive) return;
     this.driving = true;
+    // You can leave or resign while it thinks and moves.
+    const stopped = () => !this.alive || this.game.phase === 'over';
     try {
       while (this.alive) {
         const g = this.game;
         if (g.phase === 'over') { this.end(); return; }
         if (g.phase === 'doubled' && g.turn === YOU) {
           await wait(800);
-          if (!this.alive) return;
+          if (stopped()) return;
           if (shouldTake(g.pos, YOU, this.strength)) { E.takeDouble(g); toast(`The computer takes. The game is now worth ${g.cube.value}.`); } else E.dropDouble(g);
         } else if (g.phase === 'doubled' && g.turn === COMPUTER) {
           this.refresh();
           const a = await this.askTake(YOU);
-          if (!this.alive) return;
+          if (stopped()) return;
           if (a === 'take') E.takeDouble(g); else E.dropDouble(g);
         } else if (g.turn === COMPUTER && g.phase === 'roll') {
           this.busy = true;
           this.refresh();
           await wait(600);
-          if (!this.alive) return;
+          if (stopped()) return;
           if (E.canDouble(g) && shouldDouble(g.pos, COMPUTER, this.strength)) {
             E.offerDouble(g);
             this.busy = false;
@@ -789,9 +794,9 @@ class AiGame extends Table {
           this.busy = true;
           this.refresh();
           const [steps] = await Promise.all([this.think(), wait(500)]);
-          if (!this.alive) return;
+          if (stopped()) return;
           await this.animate(COMPUTER, steps, g.pos, g.dice);
-          if (!this.alive) return;
+          if (stopped()) return;
           E.playTurn(g, steps);
           this.busy = false;
         } else break;
@@ -800,6 +805,8 @@ class AiGame extends Table {
       }
     } finally {
       this.driving = false;
+      this.busy = false;
+      if (this.alive && this.game.phase === 'over') this.refresh(); // it may have been part way through a move
     }
     this.refresh();
   }
@@ -839,9 +846,9 @@ class AiGame extends Table {
     if (this.game.phase === 'over') return;
     const ok = await sheet({ title: 'Resign this game?', body: `It counts as a loss of ${plural(this.game.cube.value, 'point')}.`, actions: [{ label: 'Keep playing', value: false }, { label: 'Resign', value: true, primary: true, danger: true }] });
     if (!ok || !this.alive) return;
+    if (this.game.phase === 'over') return; // it ended while this was being asked
     E.resign(this.game, YOU);
-    this.refresh();
-    this.drive();
+    this.end();
   }
 
   async end() {
@@ -871,9 +878,9 @@ class AiGame extends Table {
         const d = Math.round(player.rating - before);
         ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)}.`;
       } catch (err) {
-        if (!err.status) {
+        if (await sendLater(err)) {
           store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
-          ratingLine = 'You are offline: your rating will update when you are back online.';
+          ratingLine = err.status ? 'Your rating couldn’t be updated just now. It will be next time you open Backgammon.' : 'You are offline: your rating will update when you are back online.';
         }
       }
     }
@@ -1006,8 +1013,9 @@ LocalGame.prototype.rate = async function rate() {
       return `${this.names[i]} ${d >= 0 ? '+' : ''}${d}, now ${Math.round(p.rating)}`;
     }).join(' · ').replace(/^/, 'Ratings: ') + '.';
   } catch (err) {
-    if (err.status) return null;
+    if (!(await sendLater(err))) return null;
     store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
+    if (err.status) return 'The ratings couldn’t be updated just now. They will be next time you open Backgammon.';
     return 'You are offline: both ratings will update when you are back online.';
   }
 };

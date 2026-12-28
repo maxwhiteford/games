@@ -19,6 +19,7 @@ export class GameRoom {
     this.players = { w: null, b: null }; // { id, name }
     this.started = false;
     this.finished = false;
+    this.outcome = null; // { result, reason, ratingInfo } once finished
     this.loaded = false;
   }
 
@@ -30,6 +31,7 @@ export class GameRoom {
       this.players = saved.players || { w: null, b: null };
       this.started = saved.started || false;
       this.finished = saved.finished || false;
+      this.outcome = saved.outcome || null;
     }
     this.loaded = true;
   }
@@ -39,7 +41,8 @@ export class GameRoom {
       pgn: this.chess.pgn(),
       players: this.players,
       started: this.started,
-      finished: this.finished
+      finished: this.finished,
+      outcome: this.outcome
     });
   }
 
@@ -149,7 +152,9 @@ export class GameRoom {
       pgn: this.chess.pgn(),
       players: this.players,
       started: this.started,
-      turn: this.chess.turn()
+      turn: this.chess.turn(),
+      finished: this.finished,
+      outcome: this.outcome
     });
     this.broadcastState();
 
@@ -216,6 +221,7 @@ export class GameRoom {
       if (this.chess.isCheckmate()) result = this.chess.turn() === 'w' ? '0-1' : '1-0';
       else result = '1/2-1/2';
     }
+    this.outcome = { result, reason: reason || (this.chess.isCheckmate() ? 'checkmate' : 'draw'), ratingInfo: null };
     await this.persist();
 
     // Update ratings in D1, only if both players are household users.
@@ -223,16 +229,17 @@ export class GameRoom {
     const b = this.players.b;
     let ratingInfo = null;
     if (w && b && w.id !== b.id && w.member && b.member) {
-      ratingInfo = await this.updateRatings(w.id, b.id, result);
+      // The game still ends if this fails; only the ratings are missed.
+      try { ratingInfo = await this.updateRatings(w.id, b.id, result); } catch { /* the database is down */ }
+      this.outcome.ratingInfo = ratingInfo;
+      await this.persist();
     }
     await this.persistGameRow({ result, ratings: ratingInfo });
 
     this.broadcast({
       type: 'gameover',
-      result,
-      reason: reason || (this.chess.isCheckmate() ? 'checkmate' : 'draw'),
-      pgn: this.chess.pgn(),
-      ratingInfo
+      ...this.outcome,
+      pgn: this.chess.pgn()
     });
   }
 

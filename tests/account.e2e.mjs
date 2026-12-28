@@ -555,6 +555,56 @@ test('Word Tiles on one device saves the result for each household player who pl
   await context.close();
 });
 
+test('Chess: coming back to an online game that has ended says so', async () => {
+  const a = await open('/chess/');
+  await a.page.locator('.offline-note', { hasText: 'Playing as a guest' }).waitFor();
+  await a.page.getByRole('button', { name: /Play a friend/ }).click();
+  await a.page.waitForURL(/#play\//);
+  const link = a.page.url();
+  const b = await open('/chess/');
+  await b.page.goto(link);
+  await a.page.locator('.seat .turn', { hasText: 'Your move' }).waitFor({ timeout: 10000 });
+  await a.page.goto(BASE + '/chess/'); // A leaves, and B resigns
+  await b.page.getByRole('button', { name: 'Resign' }).click();
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  await b.page.locator('dialog.sheet', { hasText: 'You lost' }).waitFor({ timeout: 10000 });
+  await a.page.goto(link);
+  await a.page.reload();
+  await a.page.locator('dialog.sheet', { hasText: 'You won' }).waitFor({ timeout: 10000 });
+  assert.equal(await a.page.locator('.seat .turn:visible').count(), 0, 'nobody’s move');
+  for (const p of [a, b]) { assert.deepEqual(p.errors, []); await p.context.close(); }
+});
+
+for (const game of ['chess', 'backgammon']) {
+  test(`${game}: a result the server couldn’t take is sent again, and counts once`, async () => {
+    const { context, page } = await open('/account/');
+    await createHousehold(page);
+    await page.route('**/api/game/ai/finish', (r) => r.fulfill({ status: 500, body: '{}' }));
+    await page.goto(BASE + `/${game}/`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Play the computer/ }).click();
+    if (game === 'chess') await page.locator('dialog').getByRole('button', { name: 'White' }).click();
+    else if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] button.primary').click();
+    await page.getByRole('button', { name: 'Resign' }).click();
+    await page.locator('dialog.sheet').getByRole('button', { name: 'Resign' }).click();
+    const result = page.locator('dialog.sheet', { hasText: 'couldn’t be updated just now' });
+    await result.waitFor();
+    const saved = () => page.evaluate((g) => JSON.parse(localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.${g}.v1.pending`)), game);
+    const [body] = await saved();
+    await page.goto(BASE + `/${game}/`, { waitUntil: 'networkidle' });
+    assert.equal((await saved()).length, 1, 'still failing, still waiting');
+    await page.unroute('**/api/game/ai/finish');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByText('A finished game has been added to your rating.').waitFor();
+    assert.deepEqual(await saved(), []);
+    // Sent twice more at once, as from two tabs.
+    await Promise.all([0, 1].map(() => page.request.post(BASE + `/${game}/api/game/ai/finish`, { data: body })));
+    const { leaderboard } = await (await page.request.get(BASE + `/${game}/api/leaderboard?household=1`)).json();
+    assert.deepEqual(leaderboard.map((p) => [p.games_played, p.losses]), [[1, 1]]);
+    assert.ok(leaderboard[0].rating < 800);
+    await context.close();
+  });
+}
+
 // ---------- This device's own players, and new ones elsewhere ----------
 
 // Puts a drawing in a player's own drawings, as Drawing saves it.
