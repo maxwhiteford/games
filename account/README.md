@@ -65,6 +65,7 @@ It prints a temporary password to pass on, signs the household out everywhere, a
 | `sync-rules.js` | Which saved keys each game keeps in step, and how two copies of each are merged. |
 | `pictures.js` | Keeps Drawing's pictures in step: wraps Drawing's store of pictures, sending and fetching them. |
 | `drawings.js` | Moves a player's drawings on this device when they become one of the household's players. |
+| `results.js` | Whether a rated Chess or Backgammon result that couldn't be sent should wait and be sent again. |
 | `index.html`, `app.js`, `account.css` | The household page. |
 | `server/` | The account API at `/account/api/…` (`index.js`), sessions and the player check used by Chess and Backgammon (`auth.js`), password hashing (`crypto.js`), saved game data (`data.js`), Drawing's pictures (`pictures.js`) and the tables (`schema.js`). |
 | `tests/` | Unit tests (`npm test`). The end-to-end tests are in `../tests/account.e2e.mjs`. |

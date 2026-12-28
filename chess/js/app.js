@@ -15,6 +15,7 @@ import { ratingToAiDepth, ratingToBlunderChance, updateRating, DEFAULT_RATING } 
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
 import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
 import { userChip, keepFresh } from '../../account/ui.js';
+import { sendLater } from '../../account/results.js';
 import { syncAtStart } from '../../account/sync.js';
 
 const store = userStorage('chess.v1');
@@ -65,21 +66,23 @@ async function syncPlayer() {
   }
 }
 
-// Results of games against the computer that finished while offline.
+// Results of games against the computer waiting to be sent.
 const pending = () => (member ? store.get('pending', []) : []);
 async function flushPending() {
-  let queue = pending();
+  const queue = pending();
   if (!queue.length) return;
-  for (const body of [...queue]) {
+  let sent = 0;
+  for (const body of queue) {
     try {
       takePlayer((await api('/game/ai/finish', 'POST', body)).player);
+      sent++;
     } catch (err) {
-      if (!err.status) { online = false; return; }
+      if (!err.status) { online = false; break; }
+      if (await sendLater(err)) continue;
     }
-    queue = queue.filter((b) => b.gameId !== body.gameId);
-    store.set('pending', queue);
+    store.set('pending', pending().filter((b) => b.gameId !== body.gameId));
   }
-  toast('Your offline games have been added to your rating.');
+  if (sent) toast(sent === 1 ? 'A finished game has been added to your rating.' : `${sent} finished games have been added to your rating.`);
   if (!location.hash) renderHome();
 }
 window.addEventListener('online', async () => { online = true; await syncPlayer(); flushPending(); if (!location.hash) renderHome(); });
@@ -223,7 +226,7 @@ function countMoves(pgn) {
 
 class BoardView {
   constructor({ orientation = 'w', onMove }) {
-    this.el = h('div.board', { role: 'grid', 'aria-label': 'Chess board' });
+    this.el = h('div.board', { role: 'group', 'aria-label': 'Chess board' });
     this.orientation = orientation;
     this.onMove = onMove;
     this.selected = null;
@@ -231,11 +234,33 @@ class BoardView {
     this.lastMove = null;
     this.interactive = true;
     this.fen = new Chess().fen();
+    this.cursor = orientation === 'w' ? 'e2' : 'e7'; // the square Tab goes to; arrow keys move it
     this.el.addEventListener('click', (e) => {
       const sq = e.target.closest('.sq');
-      if (sq) this.onSquare(sq.dataset.sq);
+      if (!sq) return;
+      this.cursor = sq.dataset.sq;
+      this.onSquare(this.cursor);
     });
+    this.el.addEventListener('keydown', (e) => this.onKey(e));
   }
+
+  onKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && this.selected) { this.selected = null; this.targets = []; this.render(this.fen); return; }
+    const step = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    if (!step) return; // Enter and Space press the square, as on any button
+    e.preventDefault();
+    const way = this.orientation === 'w' ? 1 : -1;
+    const file = FILES.indexOf(this.cursor[0]) + step[0] * way;
+    const rank = Number(this.cursor[1]) + step[1] * way;
+    if (!FILES[file] || rank < 1 || rank > 8) return;
+    this.square(this.cursor).tabIndex = -1;
+    this.cursor = FILES[file] + rank;
+    this.square(this.cursor).tabIndex = 0;
+    this.square(this.cursor).focus();
+  }
+
+  square(name) { return this.el.querySelector(`[data-sq="${name}"]`); }
 
   render(fen, { lastMove, animate } = {}) {
     this.fen = fen;
@@ -254,14 +279,19 @@ class BoardView {
         if (this.targets.includes(square)) cls.push(piece ? 'capture' : 'target');
         if (this.lastMove && (this.lastMove.from === square || this.lastMove.to === square)) cls.push('last');
         if (piece && piece.type === 'k' && piece.color === checkTurn) cls.push('check');
-        const el = h(`div.${cls.join('.')}`, { 'data-sq': square, role: 'gridcell', 'aria-label': `${square}${piece ? `, ${piece.color === 'w' ? 'white' : 'black'} ${pieceName(piece.type)}` : ''}` });
+        const el = h(`button.${cls.join('.')}`, {
+          type: 'button', 'data-sq': square, tabindex: square === this.cursor ? '0' : '-1',
+          'aria-label': `${square}${piece ? `, ${piece.color === 'w' ? 'white' : 'black'} ${pieceName(piece.type)}` : ''}${this.selected === square ? ', picked up' : this.targets.includes(square) ? ', can move here' : ''}`,
+        });
         if (r === order[7]) el.append(h('span.coord.file', FILES[c]));
         if (c === order[0]) el.append(h('span.coord.rank', String(8 - r)));
         if (piece) el.append(h(`span.piece.${piece.color}`, glyph(piece.type)));
         squares.push(el);
       }
     }
+    const focused = this.el.contains(document.activeElement);
     this.el.replaceChildren(...squares);
+    if (focused) this.square(this.cursor).focus({ preventScroll: true });
     if (animate) this.animate(animate);
   }
 
@@ -335,7 +365,7 @@ function movesList(chess) {
 // The game screen, shared by both kinds of game.
 function gameScreen({ top, bottom, board, extra = null, onResign }) {
   document.body.className = 'game-view';
-  const status = h('div.status', h('b.big'), h('span.sub'));
+  const status = h('div.status', { role: 'status' }, h('b.big'), h('span.sub'));
   const moves = h('div.moves');
   const resign = h('button.btn.danger', { type: 'button', onclick: onResign }, icon('flag', 18), 'Resign');
   app.replaceChildren(h('div.game',
@@ -535,9 +565,9 @@ class AiGame {
         const d = Math.round(player.rating - before);
         ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(player.rating)}.`;
       } catch (err) {
-        if (!err.status) {
+        if (await sendLater(err)) {
           store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
-          ratingLine = 'You are offline: your rating will update when you are back online.';
+          ratingLine = err.status ? 'Your rating couldn’t be updated just now. It will be next time you open Chess.' : 'You are offline: your rating will update when you are back online.';
         }
       }
     }
@@ -636,6 +666,8 @@ class PvpGame {
       if (msg.pgn) this.chess.loadPgn(msg.pgn);
       this.board.orientation = this.color === 'b' ? 'b' : 'w';
       this.board.render(this.chess.fen(), { lastMove: this.chess.history({ verbose: true }).at(-1) || null });
+      // It ended while this device was away.
+      if (msg.finished) this.over(msg.outcome, { missed: true });
     } else if (msg.type === 'presence') {
       this.players = msg.players;
       this.connected = msg.connected;
@@ -645,11 +677,9 @@ class PvpGame {
       const last = { from: msg.move.from, to: msg.move.to };
       this.board.render(this.chess.fen(), { lastMove: last, animate: msg.move.color !== this.color ? last : null });
     } else if (msg.type === 'gameover') {
-      this.finished = true;
       this.chess.loadPgn(msg.pgn);
-      this.board.interactive = false;
       this.board.render(this.chess.fen());
-      this.result(msg);
+      this.over(msg);
     } else if (msg.type === 'error') {
       toast(msg.message);
     }
@@ -695,7 +725,17 @@ class PvpGame {
     else this.ui.status(myTurn ? 'Your move' : 'Their move', myTurn ? 'Tap a piece, then tap where it should go.' : 'Waiting for your friend.');
   }
 
-  async result(msg) {
+  // `outcome` is null for a game that ended before rooms kept their results.
+  over(outcome, { missed = false } = {}) {
+    if (this.finished) return;
+    this.finished = true;
+    this.board.interactive = false;
+    if (missed) syncPlayer(); // the rating may have moved on since
+    if (outcome) this.result(outcome, missed);
+    else this.ui.status('This game has finished', 'Its result is in your recent games.');
+  }
+
+  async result(msg, missed = false) {
     if (this.color === 'spectator') { this.watchedResult(msg); return; }
     let outcome = 'draw';
     if (msg.result !== '1/2-1/2') outcome = (msg.result === '1-0') === (this.color === 'w') ? 'win' : 'loss';
@@ -704,7 +744,7 @@ class PvpGame {
     if (msg.ratingInfo) {
       const mine = msg.ratingInfo.white.id === player.id ? msg.ratingInfo.white : msg.ratingInfo.black;
       const d = Math.round(mine.after - mine.before);
-      takePlayer({ rating: mine.after });
+      if (!missed) takePlayer({ rating: mine.after });
       ratingLine = `Rating ${d >= 0 ? '+' : ''}${d}, now ${Math.round(mine.after)}.`;
     }
     this.ui.status(outcome === 'win' ? 'You won!' : outcome === 'loss' ? 'You lost' : 'Draw', why);

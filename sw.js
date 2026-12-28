@@ -31,8 +31,8 @@ const GAMES = {
   // household.js, so a change here is an update to every game too.
   account: {
     folder: 'account/',
-    version: '2026-12-28-05',
-    files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js', 'pictures.js', 'drawings.js'],
+    version: '2026-12-28-06',
+    files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js', 'pictures.js', 'drawings.js', 'results.js'],
   },
   sudoku: {
     folder: 'sudoku/',
@@ -54,7 +54,7 @@ const GAMES = {
   },
   chess: {
     folder: 'chess/',
-    version: '2026-12-28-05',
+    version: '2026-12-28-06',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',
@@ -64,7 +64,7 @@ const GAMES = {
   },
   backgammon: {
     folder: 'backgammon/',
-    version: '2026-12-28-05',
+    version: '2026-12-28-06',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',

@@ -1,6 +1,6 @@
 // A compact alpha-beta minimax chess engine that operates on a chess.js
 // instance. Strength is controlled by search `depth` and `blunderChance`.
-// Designed to run in the browser (so AI games need no server round-trips).
+// Runs in the browser (so AI games need no server round-trips).
 
 const PIECE_VALUE = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 
@@ -68,100 +68,108 @@ const PST = {
   ]
 };
 
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const MATE = 100000;
+const TIME_LIMIT = 3000; // ms
 
-function squareIndex(square) {
-  const file = FILES.indexOf(square[0]);
-  const rank = parseInt(square[1], 10);
-  return (8 - rank) * 8 + file; // index into PST (white perspective)
-}
+// The search works on chess.js's own board and moves (`_board`, `_moves`,
+// `_makeMove`…): its public functions check and describe every move, which is
+// many times slower. js/vendor/chess.js is a fixed copy, and
+// tests/engine.test.mjs checks these are still there and still agree.
+//
+// `_board` has 128 places, 16 to a row, with the board in the first 8.
 
-// Evaluate the board from white's perspective (positive = good for white).
+// How good the board is for White, by pieces and where they stand.
 function evaluate(game) {
-  if (game.isCheckmate()) {
-    return game.turn() === 'w' ? -100000 : 100000;
-  }
-  if (game.isDraw() || game.isStalemate() || game.isThreefoldRepetition()) {
-    return 0;
-  }
   let score = 0;
-  const board = game.board();
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      const piece = board[r][c];
+      const piece = game._board[r * 16 + c];
       if (!piece) continue;
-      const idx = r * 8 + c;
-      const base = PIECE_VALUE[piece.type];
-      const table = PST[piece.type];
-      if (piece.color === 'w') {
-        score += base + table[idx];
-      } else {
-        // mirror the table vertically for black
-        const mirrored = (7 - r) * 8 + c;
-        score -= base + table[mirrored];
-      }
+      // The tables are drawn from White's side: turned over for Black.
+      if (piece.color === 'w') score += PIECE_VALUE[piece.type] + PST[piece.type][r * 8 + c];
+      else score -= PIECE_VALUE[piece.type] + PST[piece.type][(7 - r) * 8 + c];
     }
   }
   return score;
 }
 
-function alphaBeta(game, depth, alpha, beta, maximizing) {
-  if (depth === 0 || game.isGameOver()) {
-    return evaluate(game);
+// Is there any legal move? Stops at the first.
+function canMove(game) {
+  const us = game._turn;
+  for (const m of game._moves({ legal: false })) {
+    game._makeMove(m);
+    const legal = !game._isKingAttacked(us);
+    game._undoMove();
+    if (legal) return true;
   }
-  const moves = game.moves();
-  if (maximizing) {
-    let best = -Infinity;
-    for (const move of moves) {
-      game.move(move);
-      best = Math.max(best, alphaBeta(game, depth - 1, alpha, beta, false));
-      game.undo();
-      alpha = Math.max(alpha, best);
-      if (beta <= alpha) break;
-    }
-    return best;
-  } else {
-    let best = Infinity;
-    for (const move of moves) {
-      game.move(move);
-      best = Math.min(best, alphaBeta(game, depth - 1, alpha, beta, true));
-      game.undo();
-      beta = Math.min(beta, best);
-      if (beta <= alpha) break;
-    }
-    return best;
+  return false;
+}
+
+// Captures of big pieces by small ones first: the search then rules out the
+// rest sooner.
+const promise = (m) => (m.captured ? 10 * PIECE_VALUE[m.captured] - PIECE_VALUE[m.piece] : 0) + (m.promotion ? PIECE_VALUE[m.promotion] : 0);
+const byPromise = (moves) => moves.sort((a, b) => promise(b) - promise(a));
+
+// The best score the side to move can reach, looking `depth` moves ahead.
+// `search.late()` turns true when time is up; the score is then meaningless.
+function best(game, depth, alpha, beta, search) {
+  if (search.late()) return 0;
+  // A quicker checkmate scores higher.
+  const noMoves = () => (game.isCheck() ? -(MATE + depth) : 0);
+  if (depth === 0) {
+    if (!canMove(game)) return noMoves();
+    if (game.isDrawByFiftyMoves() || game.isInsufficientMaterial()) return 0;
+    return game._turn === 'w' ? evaluate(game) : -evaluate(game);
   }
+  if (game.isInsufficientMaterial()) return 0;
+  if (game.isDrawByFiftyMoves() && canMove(game)) return 0;
+  const us = game._turn;
+  let top = -Infinity;
+  for (const m of byPromise(game._moves({ legal: false }))) {
+    game._makeMove(m);
+    if (game._isKingAttacked(us)) { game._undoMove(); continue; }
+    const score = -best(game, depth - 1, -beta, -alpha, search);
+    game._undoMove();
+    if (search.stopped) return 0;
+    if (score > top) top = score;
+    if (score > alpha) alpha = score;
+    if (alpha >= beta) break;
+  }
+  return top === -Infinity ? noMoves() : top;
 }
 
 // Pick the best move for the side to move. `Chess` is the chess.js class.
-export function chooseMove(Chess, fen, depth, blunderChance = 0) {
+// Looks one move ahead, then two, and so on up to `depth`, and plays the best
+// found so far if `timeLimit` (ms) runs out.
+export function chooseMove(Chess, fen, depth, blunderChance = 0, { timeLimit = TIME_LIMIT, now = () => performance.now() } = {}) {
   const game = new Chess(fen);
-  const moves = game.moves();
-  if (moves.length === 0) return null;
+  const names = game.moves();
+  if (names.length === 0) return null;
 
   // Occasionally blunder to feel beatable for lower-rated players.
   if (blunderChance > 0 && Math.random() < blunderChance) {
-    return moves[Math.floor(Math.random() * moves.length)];
+    return names[Math.floor(Math.random() * names.length)];
   }
-
-  const maximizing = game.turn() === 'w';
-  let bestMove = moves[0];
-  let bestScore = maximizing ? -Infinity : Infinity;
 
   // Shuffle for variety among equally-good moves.
-  const shuffled = [...moves].sort(() => Math.random() - 0.5);
+  let moves = game._moves().map((move, i) => ({ move, name: names[i], order: Math.random() })).sort((a, b) => a.order - b.order);
+  const end = now() + timeLimit;
+  let count = 0;
+  const search = { stopped: false, late() { if (!this.stopped && ++count % 256 === 0 && now() > end) this.stopped = true; return this.stopped; } };
 
-  for (const move of shuffled) {
-    game.move(move);
-    const score = alphaBeta(game, depth - 1, -Infinity, Infinity, !maximizing);
-    game.undo();
-    if (maximizing && score > bestScore) {
-      bestScore = score;
-      bestMove = move;
-    } else if (!maximizing && score < bestScore) {
-      bestScore = score;
-      bestMove = move;
+  for (let ahead = 1; ahead <= depth; ahead++) {
+    let top = null, alpha = -Infinity;
+    for (const m of moves) {
+      game._makeMove(m.move);
+      const score = -best(game, ahead - 1, -Infinity, -alpha, search);
+      game._undoMove();
+      if (search.stopped) break;
+      if (score > alpha) { alpha = score; top = m; }
     }
+    if (search.stopped) break;
+    // Start the next, longer look with the best so far.
+    moves = [top, ...moves.filter((m) => m !== top)];
+    if (Math.abs(alpha) >= MATE) break; // checkmate either way: looking further changes nothing
   }
-  return bestMove;
+  return moves[0].name;
 }

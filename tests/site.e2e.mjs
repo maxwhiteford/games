@@ -154,6 +154,36 @@ test('Chess: play the computer, and it answers', async () => {
   await context.close();
 });
 
+test('Chess: the board can be played from the keyboard', async () => {
+  const { context, page, errors } = await open('/chess/');
+  await page.getByRole('button', { name: /Play the computer/ }).click();
+  await page.getByRole('button', { name: /Black/ }).click();
+  await page.waitForFunction(() => document.querySelector('.moves .mv')?.textContent, null, { timeout: 15000 });
+  const at = () => page.evaluate(() => document.activeElement.dataset.sq);
+  // Tab reaches one square of the board, and leaves it again.
+  for (let i = 0; i < 12 && !(await at()); i++) await page.keyboard.press('Tab');
+  assert.equal(await at(), 'e7');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await at(), undefined);
+  await page.keyboard.press('Tab');
+  // Black is at the bottom, so up is towards rank 1 and left towards the h file.
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await at(), 'f7');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.match(await page.locator('[data-sq="e7"]').getAttribute('aria-label'), /black pawn, picked up/);
+  await page.keyboard.press('Escape');
+  assert.doesNotMatch(await page.locator('[data-sq="e7"]').getAttribute('aria-label'), /picked up/);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowUp');
+  assert.match(await page.locator('[data-sq="e6"]').getAttribute('aria-label'), /can move here/);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.moves .mv')[2]?.textContent, null, { timeout: 15000 });
+  assert.equal(await at(), 'e6', 'the place is kept after both moves');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('Chess: two friends play each other live', async () => {
   const a = await open('/chess/');
   await a.page.getByRole('button', { name: /Play a friend/ }).click();
@@ -320,6 +350,31 @@ test('Backgammon: play the computer by tapping, undo, and it answers', async () 
   // The game is saved on this device.
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.backgammon.v1.ai`)));
   assert.ok(saved.game.log.length >= 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Backgammon: resigning while the computer is about to move ends the game', async () => {
+  const { context, page, errors } = await openBackgammon();
+  const saved = () => page.evaluate(() => localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.backgammon.v1.ai`));
+  await page.getByRole('button', { name: /Play the computer/ }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: 'Resign' }).waitFor();
+  // The computer's turn, with a longer wait before it rolls.
+  await page.evaluate(() => {
+    const key = `u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.backgammon.v1.ai`;
+    const g = JSON.parse(localStorage.getItem(key));
+    Object.assign(g.game, { phase: 'roll', turn: 1 });
+    localStorage.setItem(key, JSON.stringify(g));
+  });
+  await page.addInitScript(() => { const later = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => later(fn, ms === 600 ? 2500 : ms, ...rest); });
+  await page.reload();
+  await page.getByText('It is about to roll').waitFor();
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.locator('dialog.sheet').getByRole('button', { name: 'Resign' }).click();
+  await page.locator('dialog.sheet', { hasText: 'You resigned' }).waitFor({ timeout: 1500 });
+  await page.waitForTimeout(2500); // the computer's wait ends
+  assert.equal(await saved(), null, 'the game isn’t still in progress');
   assert.deepEqual(errors, []);
   await context.close();
 });

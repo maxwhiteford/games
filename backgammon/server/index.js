@@ -97,7 +97,7 @@ async function handleApi(request, env, path) {
     const t = Date.now();
     const ids = side === 0 ? [player.id, null] : [null, player.id];
     const names = side === 0 ? [player.display_name, 'Computer'] : ['Computer', player.display_name];
-    const res = await env.DB.prepare(
+    const saveGame = env.DB.prepare(
       `INSERT INTO bg_games (id, mode, p0_id, p1_id, p0_name, p1_name, level, winner, kind, points, cube, turns,
          p0_before, p1_before, p0_after, p1_after, created_at, updated_at, finished_at)
        VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -106,10 +106,8 @@ async function handleApi(request, env, path) {
       b.gameId, ids[0], ids[1], names[0], names[1], Math.floor(Number(b.level)) || null,
       won ? side : 1 - side, kind, points, b.cube ? 1 : 0, Math.floor(Number(b.turns)) || 0,
       player.rating, player.rating, upd.rating, upd.rating, t, t, t
-    ).run();
-    if (res.meta && res.meta.changes > 0) {
-      await recordFor(env, player.id, { rating: upd.rating, rd: upd.rd, won, points }).run();
-    }
+    );
+    await env.DB.batch([recordFor(env, player.id, { rating: upd.rating, rd: upd.rd, won, points }, b.gameId), saveGame]);
     return json({ player: await getPlayer(env, player.id) });
   }
 
@@ -133,7 +131,7 @@ async function handleApi(request, env, path) {
     const ua = updateRating(pa, pb.rating, sa);
     const ub = updateRating(pb, pa.rating, 1 - sa);
     const t = Date.now();
-    const res = await env.DB.prepare(
+    const saveGame = env.DB.prepare(
       `INSERT INTO bg_games (id, mode, p0_id, p1_id, p0_name, p1_name, winner, kind, points, cube, turns,
          p0_before, p1_before, p0_after, p1_after, created_at, updated_at, finished_at)
        VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -141,13 +139,12 @@ async function handleApi(request, env, path) {
     ).bind(
       b.gameId, pa.id, pb.id, pa.display_name, pb.display_name, winner, kind, points, b.cube ? 1 : 0,
       Math.floor(Number(b.turns)) || 0, pa.rating, pb.rating, ua.rating, ub.rating, t, t, t
-    ).run();
-    if (res.meta && res.meta.changes > 0) {
-      await env.DB.batch([
-        recordFor(env, pa.id, { rating: ua.rating, rd: ua.rd, won: sa === 1, points }),
-        recordFor(env, pb.id, { rating: ub.rating, rd: ub.rd, won: sa === 0, points }),
-      ]);
-    }
+    );
+    await env.DB.batch([
+      recordFor(env, pa.id, { rating: ua.rating, rd: ua.rd, won: sa === 1, points }, b.gameId),
+      recordFor(env, pb.id, { rating: ub.rating, rd: ub.rd, won: sa === 0, points }, b.gameId),
+      saveGame,
+    ]);
     // Each player's rating now, and before this game (as the server saw it).
     const row = await env.DB.prepare('SELECT p0_before, p1_before FROM bg_games WHERE id = ?').bind(b.gameId).first();
     const now = [await getPlayer(env, pa.id), await getPlayer(env, pb.id)];

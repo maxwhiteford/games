@@ -52,3 +52,31 @@ test('Chess: only the two players can resign, and only once the game has started
   assert.equal(room.finished, true);
   assert.equal(white.sent.at(-1).result, '1-0');
 });
+
+test('Chess: a game that ends while the database is down still ends, and keeps its result', async () => {
+  const s = state();
+  const room = new GameRoom(s, brokenDatabase);
+  await room.load();
+  const ws = { sent: [], send(m) { this.sent.push(JSON.parse(m)); } };
+  room.sessions.set(ws, { color: 'b', playerId: 'player-b', name: 'b' });
+  room.players = { w: { id: 'player-w', name: 'w', member: true }, b: { id: 'player-b', name: 'b', member: true } };
+  room.started = true;
+  await room.onMessage(ws, { data: '{"type":"resign"}' });
+  const outcome = { result: '1-0', reason: 'resignation', ratingInfo: null };
+  assert.deepEqual(ws.sent.at(-1), { type: 'gameover', ...outcome, pgn: room.chess.pgn() });
+  // The room starting up again (as it does after a while) still knows.
+  const again = new GameRoom(s, brokenDatabase);
+  await again.load();
+  assert.deepEqual(again.outcome, outcome);
+});
+
+test('which results wait to be sent again', async () => {
+  const { sendLater } = await import('../results.js');
+  const reply = (status) => { globalThis.fetch = async () => ({ ok: status === 200, status, json: async () => ({}) }); };
+  assert.equal(await sendLater(new Error('offline')), true);
+  for (const [status, want] of [[500, true], [503, true], [429, true], [400, false], [404, false]]) assert.equal(await sendLater({ status }), want, `${status}`);
+  reply(200);
+  assert.equal(await sendLater({ status: 403 }), false, 'signed in, but not allowed');
+  reply(401);
+  assert.equal(await sendLater({ status: 403 }), true, 'signed out');
+});
