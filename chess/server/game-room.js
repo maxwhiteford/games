@@ -101,7 +101,9 @@ export class GameRoom {
     const url = new URL(request.url);
     const playerId = url.searchParams.get('playerId') || crypto.randomUUID();
     let identity;
-    try { identity = await actingAs(request, this.env, playerId); } catch { identity = { status: 'guest' }; }
+    // If that can't be checked, nobody is let in (the page tries again): they
+    // could be asking for someone else's seat.
+    try { identity = await actingAs(request, this.env, playerId); } catch { return new Response('Try again in a moment', { status: 503 }); }
     if (identity.status === 'forbidden') return new Response('Sign in to play as this player', { status: 403 });
     const member = identity.status === 'member';
     const name = member ? identity.player.display_name : (String(url.searchParams.get('name') || '').slice(0, 24) || randomName());
@@ -194,7 +196,8 @@ export class GameRoom {
     }
 
     if (msg.type === 'resign') {
-      if (this.finished) return;
+      // Only the two players, not someone watching, and only once both are here.
+      if (this.finished || !this.started || !['w', 'b'].includes(session.color)) return;
       const winner = session.color === 'w' ? '0-1' : '1-0';
       await this.finishGame(winner, 'resignation');
     }

@@ -54,7 +54,7 @@ const GAMES = {
   },
   chess: {
     folder: 'chess/',
-    version: '2026-12-28-03',
+    version: '2026-12-28-04',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',

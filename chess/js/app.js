@@ -337,6 +337,7 @@ function gameScreen({ top, bottom, board, extra = null, onResign }) {
   document.body.className = 'game-view';
   const status = h('div.status', h('b.big'), h('span.sub'));
   const moves = h('div.moves');
+  const resign = h('button.btn.danger', { type: 'button', onclick: onResign }, icon('flag', 18), 'Resign');
   app.replaceChildren(h('div.game',
     h('div.board-col', top, h('div.board-frame', board.el), bottom),
     h('div.side',
@@ -345,10 +346,11 @@ function gameScreen({ top, bottom, board, extra = null, onResign }) {
       h('div.card.moves-card', h('h2.section-title', 'Moves'), moves),
       h('div.side-actions',
         h('button.btn', { type: 'button', onclick: () => { location.hash = ''; } }, icon('back', 18), 'Leave'),
-        h('button.btn.danger', { type: 'button', onclick: onResign }, icon('flag', 18), 'Resign')))));
+        resign))));
   return {
     status(big, sub) { status.querySelector('.big').textContent = big; status.querySelector('.sub').textContent = sub; },
     moves(chess) { moves.replaceChildren(...movesList(chess)); moves.scrollTop = 1e9; },
+    watching() { resign.remove(); }, // nothing to resign
   };
 }
 
@@ -630,6 +632,7 @@ class PvpGame {
       this.color = msg.color;
       this.players = msg.players;
       this.started = msg.started;
+      if (this.color === 'spectator') this.ui.watching();
       if (msg.pgn) this.chess.loadPgn(msg.pgn);
       this.board.orientation = this.color === 'b' ? 'b' : 'w';
       this.board.render(this.chess.fen(), { lastMove: this.chess.history({ verbose: true }).at(-1) || null });
@@ -668,7 +671,8 @@ class PvpGame {
     const mine = this.color === 'b' ? 'b' : 'w';
     const theirs = mine === 'w' ? 'b' : 'w';
     const myTurn = !this.finished && this.started && this.chess.turn() === this.color;
-    const fill = (el, c, isMe) => {
+    const fill = (el, c) => {
+      const isMe = c === this.color;
       const p = this.players[c];
       setSeat(el, {
         name: p ? `${p.name}${isMe ? ' (you)' : ''}` : 'Waiting for a friend…',
@@ -677,8 +681,8 @@ class PvpGame {
         turn: !this.finished && this.started && this.chess.turn() === c ? (isMe ? 'Your move' : 'Their move') : '',
       });
     };
-    fill(this.top, theirs, false);
-    fill(this.bottom, mine, true);
+    fill(this.top, theirs);
+    fill(this.bottom, mine);
     this.invite.hidden = !!(this.players.w && this.players.b);
     this.board.interactive = myTurn;
   }
@@ -692,6 +696,7 @@ class PvpGame {
   }
 
   async result(msg) {
+    if (this.color === 'spectator') { this.watchedResult(msg); return; }
     let outcome = 'draw';
     if (msg.result !== '1/2-1/2') outcome = (msg.result === '1-0') === (this.color === 'w') ? 'win' : 'loss';
     const why = msg.reason === 'resignation' ? (outcome === 'win' ? 'Your friend resigned.' : 'You resigned.') : msg.reason === 'checkmate' ? 'Checkmate.' : 'Draw.';
@@ -705,6 +710,16 @@ class PvpGame {
     this.ui.status(outcome === 'win' ? 'You won!' : outcome === 'loss' ? 'You lost' : 'Draw', why);
     const title = { win: 'You won!', loss: 'You lost', draw: 'It’s a draw' }[outcome];
     const choice = await resultSheet({ title, lines: [why, ratingLine], again: 'New game' });
+    if (choice === 'again') startFriendGame();
+    else if (choice === 'home') location.hash = '';
+  }
+
+  // The result as someone watching sees it.
+  async watchedResult(msg) {
+    const title = { '1-0': 'White wins', '0-1': 'Black wins' }[msg.result] || 'It’s a draw';
+    const why = msg.reason === 'resignation' ? `${msg.result === '1-0' ? 'Black' : 'White'} resigned.` : msg.reason === 'checkmate' ? 'Checkmate.' : 'Draw.';
+    this.ui.status(title, why);
+    const choice = await resultSheet({ title, lines: [why], again: 'New game' });
     if (choice === 'again') startFriendGame();
     else if (choice === 'home') location.hash = '';
   }

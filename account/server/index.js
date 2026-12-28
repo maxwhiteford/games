@@ -84,19 +84,37 @@ async function attachUser(env, householdId, { id, name }) {
 
 const ipOf = (request) => request.headers.get('CF-Connecting-IP') || 'local';
 
-async function ipBlocked(env, ip) {
-  const row = await env.DB.prepare('SELECT count, since FROM login_failures WHERE ip = ?').bind(ip).first();
-  return !!row && Date.now() - row.since < IP_WINDOW && row.count >= IP_LIMIT;
+// Attempts to sign in are counted before the password is checked, each in one
+// database step, so guesses sent all at once can't slip past the limits.
+// Signing in takes its attempt back off.
+
+// Counts an attempt against an address, or gives false if it has none left.
+async function takeIpAttempt(env, ip) {
+  const t = Date.now();
+  return !!(await env.DB.prepare(
+    `INSERT INTO login_failures (ip, count, since) VALUES (?1, 1, ?2)
+     ON CONFLICT(ip) DO UPDATE SET
+       count = CASE WHEN ?2 - since >= ?3 THEN 1 ELSE count + 1 END,
+       since = CASE WHEN ?2 - since >= ?3 THEN ?2 ELSE since END
+     WHERE count < ?4 OR ?2 - since >= ?3
+     RETURNING count`,
+  ).bind(ip, t, IP_WINDOW, IP_LIMIT).first());
 }
 
-async function noteIpFailure(env, ip) {
+const returnIpAttempt = (env, ip) =>
+  env.DB.prepare('UPDATE login_failures SET count = count - 1 WHERE ip = ? AND count > 0').bind(ip).run();
+
+// Counts an attempt against a household, or gives false if it is locked. The
+// last one allowed locks it, unless the password turns out to be right.
+async function takeHouseholdAttempt(env, id) {
   const t = Date.now();
-  await env.DB.prepare(
-    `INSERT INTO login_failures (ip, count, since) VALUES (?, 1, ?)
-     ON CONFLICT(ip) DO UPDATE SET
-       count = CASE WHEN ? - login_failures.since > ? THEN 1 ELSE login_failures.count + 1 END,
-       since = CASE WHEN ? - login_failures.since > ? THEN excluded.since ELSE login_failures.since END`,
-  ).bind(ip, t, t, IP_WINDOW, t, IP_WINDOW).run();
+  return !!(await env.DB.prepare(
+    `UPDATE households SET
+       failed = CASE WHEN failed + 1 >= ?3 THEN 0 ELSE failed + 1 END,
+       locked_until = CASE WHEN failed + 1 >= ?3 THEN ?4 ELSE 0 END
+     WHERE id = ?1 AND locked_until <= ?2
+     RETURNING id`,
+  ).bind(id, t, LOCK_AFTER, t + LOCK_FOR).first());
 }
 
 async function body(request) {
@@ -129,23 +147,19 @@ async function handle(request, env, path) {
   if (path === '/login' && method === 'POST') {
     const b = await body(request);
     const ip = ipOf(request);
-    if (await ipBlocked(env, ip)) return fail(429, 'Too many wrong passwords from here. Try again later.');
+    if (!(await takeIpAttempt(env, ip))) return fail(429, 'Too many wrong passwords from here. Try again later.');
     const key = String(b.username || '').trim().toLowerCase();
     const h = key ? await env.DB.prepare('SELECT * FROM households WHERE username_key = ?').bind(key).first() : null;
-    const t = Date.now();
-    if (h && h.locked_until > t) {
-      return fail(429, `Too many wrong passwords. Try again in ${Math.ceil((h.locked_until - t) / 60e3)} minutes.`);
+    if (h && !(await takeHouseholdAttempt(env, h.id))) {
+      await returnIpAttempt(env, ip); // no password was checked
+      const { locked_until: until } = await env.DB.prepare('SELECT locked_until FROM households WHERE id = ?').bind(h.id).first();
+      return fail(429, `Too many wrong passwords. Try again in ${Math.max(1, Math.ceil((until - Date.now()) / 60e3))} minutes.`);
     }
     if (!h || !(await verifyPassword(String(b.password || ''), h.pw_hash))) {
-      await noteIpFailure(env, ip);
-      if (h) {
-        const failed = h.failed + 1;
-        await env.DB.prepare('UPDATE households SET failed = ?, locked_until = ? WHERE id = ?')
-          .bind(failed >= LOCK_AFTER ? 0 : failed, failed >= LOCK_AFTER ? t + LOCK_FOR : 0, h.id).run();
-      }
       return fail(401, 'That username and password don’t match.');
     }
-    if (h.failed) await env.DB.prepare('UPDATE households SET failed = 0 WHERE id = ?').bind(h.id).run();
+    await env.DB.prepare('UPDATE households SET failed = 0, locked_until = 0 WHERE id = ?').bind(h.id).run();
+    await returnIpAttempt(env, ip);
     const cookie = await startSession(request, env, h.id);
     return json(await me(env, { id: h.id, username: h.username, mustChange: h.must_change }), 200, { 'Set-Cookie': cookie });
   }
