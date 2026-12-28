@@ -13,7 +13,7 @@ Backgammon for ages 10 and up, at `/backgammon/` on the games site.
 
 The player is the household's current player (see `../account/README.md`), with a backgammon rating separate from their chess one. Signed in to a household, the rating is kept on the server and games with friends online are rated. Signed out, the rating is kept on the device and games online are unrated.
 
-Ratings are separate (the `bg_ratings` table): everyone starts at 800, and the Elo maths is Chess's (`chess/js/shared/rating.js`). Against the computer, it counts as an opponent of your own rating, as in Chess. Only wins and losses change ratings; points (gammons, the cube) are kept in the history and totals.
+Ratings are separate (the `bg_ratings` table): everyone starts at 800, and the Elo maths is Chess's (`chess/js/shared/rating.js`). Against the computer, it counts as an opponent of your own rating, as in Chess. The server plays each game through again to check it could have been played and ended that way (`server/check.js`), so a made-up win isn't rated. It can't tell who chose the moves, or that the dice were fair, as they are rolled in the browser. Until 25 January 2027 it still takes results without the moves, from pages opened before they were sent. Only wins and losses change ratings; points (gammons, the cube) are kept in the history and totals.
 
 ## Files
 

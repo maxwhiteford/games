@@ -32,7 +32,7 @@ Chess for ages 10 and up, at `/chess/` on the games site. It used to be the sepa
 
 - Everyone starts at 800, with a large uncertainty.
 - Each rated game moves your rating towards or away from your opponent's. The step size starts at 40 for your first 10 games, then goes down to 32 and then 24 as your rating settles.
-- Against the computer, the computer counts as a player with your rating. Its search depth and how often it makes a mistake come from your rating (`ratingToAiDepth` and `ratingToBlunderChance` in `js/shared/rating.js`). It never thinks for more than about three seconds: on a slow phone it plays the best move it has found by then.
+- Against the computer, the computer counts as a player with your rating. Its search depth and how often it makes a mistake come from your rating (`ratingToAiDepth` and `ratingToBlunderChance` in `js/shared/rating.js`). It never thinks for more than about three seconds: on a slow phone it plays the best move it has found by then. The server plays each game through again to check it could have been played and ended that way (`server/check.js`), so a made-up win isn't rated. It can't tell who chose the moves.
 
 ## Running and deploying
 

@@ -7,6 +7,7 @@
 // do changes a rating or is kept on the server.
 
 import { updateRating } from '../js/shared/rating.js';
+import { checkGame } from './check.js';
 import { actingAs, getSession, ensureSchema } from '../../account/server/index.js';
 
 // ---- Helpers ---------------------------------------------------------------
@@ -118,18 +119,21 @@ async function handleApi(request, env, path) {
 
   // Report the result of a finished AI game and update the player's rating.
   if (path === '/game/ai/finish' && request.method === 'POST') {
-    const body = await request.json(); // { playerId, playerColor, result, aiLevel, pgn }
+    const body = await request.json(); // { gameId, playerId, playerColor, result, aiLevel, pgn }
     const w = await who(request, env, body.playerId);
     if (w.status === 'forbidden') return forbidden();
     if (w.status === 'guest') return json({ player: null, guest: true });
     const player = w.player;
+    const played = checkGame({ pgn: body.pgn, side: body.playerColor, result: body.result });
+    if (!played) return json({ error: 'That game could not be checked, so it is not rated.' }, 422);
+    const { result, ply } = played;
 
     // Score from the human player's perspective.
     let score;
-    if (body.result === '1/2-1/2') score = 0.5;
+    if (result === '1/2-1/2') score = 0.5;
     else if (
-      (body.result === '1-0' && body.playerColor === 'w') ||
-      (body.result === '0-1' && body.playerColor === 'b')
+      (result === '1-0' && body.playerColor === 'w') ||
+      (result === '0-1' && body.playerColor === 'b')
     ) score = 1;
     else score = 0;
 
@@ -140,7 +144,6 @@ async function handleApi(request, env, path) {
 
     const t = now();
     const gameId = body.gameId || uuid();
-    const ply = Math.max(0, Math.floor(Number(body.ply)) || 0);
     const aiLevel = Math.max(1, Math.floor(Number(body.aiLevel)) || 1);
 
     // The rating and the game are saved together, or not at all, so sending a
@@ -178,7 +181,7 @@ async function handleApi(request, env, path) {
         body.playerColor === 'b' ? player.id : null,
         body.playerColor === 'w' ? player.display_name : 'Computer',
         body.playerColor === 'b' ? player.display_name : 'Computer',
-        aiLevel, body.result, body.pgn || '', ply,
+        aiLevel, result, body.pgn, ply,
         player.rating, player.rating, upd.rating, upd.rating, t, t, t
       ),
     ]);
