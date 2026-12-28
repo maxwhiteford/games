@@ -17,10 +17,12 @@ import { userStorage, currentUser, isSignedIn } from '../../account/household.js
 import { userChip, keepFresh } from '../../account/ui.js';
 import { sendLater } from '../../account/results.js';
 import { syncAtStart } from '../../account/sync.js';
+import { oneTab, elsewhere, closeSheets } from '../../account/tabs.js';
 
 const store = userStorage('chess.v1');
 // Signed in: first fetch this player's latest saves from their other devices.
 await syncAtStart('chess.v1');
+const aiSave = oneTab(store, 'ai');
 const app = document.getElementById('app');
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 // Filled glyphs for both sides (coloured by CSS) and U+FE0E, which asks for
@@ -105,13 +107,31 @@ function route() {
   if (hash.startsWith('play/')) return openFriendGame(hash.slice(5));
   if (hash === 'computer') {
     const saved = store.get('ai');
-    if (saved) { current = new AiGame(saved.color, saved); return; }
+    if (saved) { aiSave.claim(); current = new AiGame(saved.color, saved); return; }
     location.hash = '';
     return;
   }
   renderHome();
 }
 window.addEventListener('hashchange', route);
+
+// Another tab now has the game on screen: leave it to that one.
+function stepAside() {
+  current.dispose();
+  current = null;
+  closeSheets();
+  document.body.className = 'home-view';
+  app.replaceChildren(elsewhere(route));
+}
+store.watch((key) => {
+  if (!key || key === 'player') { // rated in another tab
+    player = { ...player, ...store.get('player'), id: me.id, display_name: me.name };
+    renderIdentity();
+  }
+  if (!current?.held || current.over) return;
+  if (!current.held.mine()) stepAside();
+  else if (current.held.changed()) { closeSheets(); route(); }
+});
 
 // ---------- Home ----------
 
@@ -417,9 +437,9 @@ async function chooseSide() {
     ],
   });
   if (!color) return;
-  store.remove('ai');
   const side = color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : color;
-  store.set('ai', { id: crypto.randomUUID(), color: side, pgn: '' });
+  aiSave.claim();
+  aiSave.save({ id: crypto.randomUUID(), color: side, pgn: '' });
   if (location.hash === '#computer') route(); else location.hash = 'computer';
 }
 
@@ -456,8 +476,14 @@ class AiGame {
     else if (this.chess.turn() === this.aiColor) this.think();
   }
 
+  get held() { return aiSave; }
+  get over() { return this.finished; }
+
+  // False if another tab has the game: this one has then stepped aside.
   saveLocal() {
-    store.set('ai', { id: this.id, color: this.color, depth: this.depth, pgn: this.chess.pgn() });
+    if (aiSave.save({ id: this.id, color: this.color, depth: this.depth, pgn: this.chess.pgn() })) return true;
+    stepAside();
+    return false;
   }
 
   // Also keep the server copy (for the "continue" list on other visits).
@@ -488,8 +514,7 @@ class AiGame {
     try { res = this.chess.move(m); } catch { res = null; }
     if (!res) return;
     this.board.render(this.chess.fen(), { lastMove: res });
-    this.afterMove();
-    if (!this.finished) this.think();
+    if (this.afterMove() && !this.finished) this.think();
   }
 
   think() {
@@ -509,10 +534,11 @@ class AiGame {
   }
 
   afterMove() {
-    this.saveLocal();
+    if (!this.saveLocal()) return false;
     this.update();
     if (this.chess.isGameOver()) this.end();
     else this.saveRemote();
+    return true;
   }
 
   update() {
@@ -528,6 +554,7 @@ class AiGame {
 
   async end(resigned = false) {
     if (this.finished) return;
+    if (!aiSave.mine()) { stepAside(); return; }
     this.finished = true;
     this.board.interactive = false;
     const c = this.chess;
@@ -542,7 +569,7 @@ class AiGame {
       : c.isThreefoldRepetition() ? 'The same position came up three times.'
       : 'Fifty moves without a capture or pawn move.';
     this.ui.status(outcome === 'win' ? 'You won!' : outcome === 'loss' ? 'You lost' : 'Draw', why);
-    store.remove('ai');
+    aiSave.remove();
 
     await this.saveChain.catch(() => {});
     const body = {

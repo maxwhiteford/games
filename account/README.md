@@ -17,7 +17,7 @@ Signed in, each player's saved games follow them to every device in the househol
 
 - **When:** as a game opens (it waits a moment for the latest copy, never long), about ten seconds after it saves, when the page is left or hidden, and when it comes back online. Offline, everything is saved on the device and sent later.
 - **Played on two devices while out of step:** counts add up (games played and won on both), best times and scores keep the best, lists of puzzles solved and past results are joined, and a changed setting wins over an unchanged one. Two *different* games in progress of the same kind (one Sudoku on the phone, another on the tablet) can't be joined, so the player is asked which to keep. A puzzle that was only left open on one of them, with its clock running, doesn't count as played there. Hangman, Tug of War and Drawing never ask: a clash found while one of them is open is left alone, with both games safe, until the home page or an ages 10+ game is opened.
-- **Two tabs** of Sudoku or Nonogram on one device show the same game: a move in one appears in the other, and neither saves over the other's records.
+- **Two tabs** of Sudoku or Nonogram on one device show the same game: a move in one appears in the other, and neither saves over the other's records. A Chess, Backgammon or Word Tiles game saved on the device is played in one tab at a time: the last tab to open it has it, and any other offers "Play here" (`tabs.js`).
 - **A game open on screen** when a newer copy arrives from another device stops saving at once and reloads, so the older copy can't be saved over the newer one.
 - **Kept on the device:** Chess and Backgammon results waiting to be added to a rating, and the cached rating itself (the server has the real one).
 - **Joining two players** (signing in on a device whose player turns out to be one of the household's) combines their saves the same way.
@@ -63,6 +63,7 @@ It prints a temporary password to pass on, signs the household out everywhere, a
 | `household.js` | The household on this device: its players, who is playing, each player's saved data (`u.<player id>.<game key>` in localStorage, and the IndexedDB for Drawing), and the account API. Used by every game, in both styles, so it has no page code. |
 | `ui.js` | The player chip and the "Who's playing?" sheet, for the ages 10+ games, the seat picker for games on one device (`playerSlot`), and the "Which game?" question when two devices played different games. |
 | `sync.js` | Keeps saved games in step with the server: fetches what changed, merges, sends what changed here. Games call `syncAtStart('<game key>')` before reading their saves. |
+| `tabs.js` | Keeps a game saved on the device to one tab at a time. |
 | `sync-rules.js` | Which saved keys each game keeps in step, and how two copies of each are merged. |
 | `pictures.js` | Keeps Drawing's pictures in step: wraps Drawing's store of pictures, sending and fetching them. |
 | `drawings.js` | Moves a player's drawings on this device when they become one of the household's players. |

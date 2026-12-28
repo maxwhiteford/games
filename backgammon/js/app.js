@@ -19,6 +19,7 @@ import { userStorage, currentUser, isSignedIn, users } from '../../account/house
 import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
 import { sendLater } from '../../account/results.js';
 import { syncAtStart } from '../../account/sync.js';
+import { oneTab, elsewhere, closeSheets } from '../../account/tabs.js';
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { BoardView } from './board.js';
 import * as E from './engine.js';
@@ -28,6 +29,8 @@ import { renderGuide } from './guide.js';
 const store = userStorage('backgammon.v1');
 // Signed in: first fetch this player's latest saves from their other devices.
 await syncAtStart('backgammon.v1');
+const aiSave = oneTab(store, 'ai');
+const localSave = oneTab(store, 'local');
 const app = document.getElementById('app');
 const DEFAULT_RATING = 800;
 const COLOUR = ['White', 'Black'];
@@ -116,19 +119,37 @@ function route() {
   if (hash.startsWith('play/')) return openFriendGame(hash.slice(5));
   if (hash === 'computer') {
     const saved = store.get('ai');
-    if (saved && E.isGame(saved.game)) { current = new AiGame(saved); return; }
+    if (saved && E.isGame(saved.game)) { aiSave.claim(); current = new AiGame(saved); return; }
     location.hash = '';
     return;
   }
   if (hash === 'local') {
     const saved = store.get('local');
-    if (saved && E.isGame(saved.game)) { current = new LocalGame(saved); return; }
+    if (saved && E.isGame(saved.game)) { localSave.claim(); current = new LocalGame(saved); return; }
     location.hash = '';
     return;
   }
   renderHome();
 }
 window.addEventListener('hashchange', route);
+
+// Another tab now has the game on screen: leave it to that one.
+function stepAside() {
+  current.dispose();
+  current = null;
+  closeSheets();
+  document.body.className = 'home-view';
+  app.replaceChildren(elsewhere(route));
+}
+store.watch((key) => {
+  if (!key || key === 'player') { // rated in another tab
+    player = { ...player, ...store.get('player'), id: me.id, display_name: me.name };
+    renderIdentity();
+  }
+  if (!current?.held || current.over) return;
+  if (!current.held.mine()) stepAside();
+  else if (current.held.changed()) { closeSheets(); route(); }
+});
 
 function showGuide(section) {
   document.body.className = 'guide-view';
@@ -275,7 +296,8 @@ async function startComputerGame() {
     actions: [{ label: 'Cancel', value: false }, { label: 'Start', value: true, primary: true }],
   });
   if (!ok) return;
-  store.set('ai', { id: crypto.randomUUID(), rating, game: E.newGame({ cube: cube.value() }) });
+  aiSave.claim();
+  aiSave.save({ id: crypto.randomUUID(), rating, game: E.newGame({ cube: cube.value() }) });
   if (location.hash === '#computer') route(); else location.hash = 'computer';
 }
 
@@ -307,7 +329,8 @@ async function startLocalGame() {
   const ids = chosen.map((c) => c.id);
   store.set('localSeats', chosen.map((c, i) => ({ id: c.id, name: names[i] })));
   store.set('localNames', names);
-  store.set('local', { id: crypto.randomUUID(), names, ids, game: E.newGame({ cube: cube.value() }) });
+  localSave.claim();
+  localSave.save({ id: crypto.randomUUID(), names, ids, game: E.newGame({ cube: cube.value() }) });
   if (location.hash === '#local') route(); else location.hash = 'local';
 }
 
@@ -748,7 +771,9 @@ class AiGame extends Table {
   thinkingLabel() { return 'Thinking…'; }
   waitingText() { return ['Computer’s turn', this.game.phase === 'move' ? 'It is moving…' : 'It is about to roll.']; }
 
-  save() { if (this.game.phase !== 'over') store.set('ai', { id: this.id, rating: this.rating, game: this.game }); }
+  get held() { return aiSave; }
+  get over() { return !!this.ended; }
+  save() { if (this.alive && this.game.phase !== 'over' && !aiSave.save({ id: this.id, rating: this.rating, game: this.game })) stepAside(); }
 
   think() {
     const id = Math.random();
@@ -852,10 +877,11 @@ class AiGame extends Table {
   }
 
   async end() {
-    if (this.ended) return;
+    if (this.ended || !this.alive) return;
+    if (!this.held.mine()) { stepAside(); return; }
     this.ended = true;
     this.refresh();
-    store.remove('ai');
+    aiSave.remove();
     store.set('played', true);
     const g = this.game;
     const won = g.winner === YOU;
@@ -907,7 +933,9 @@ class LocalGame extends Table {
     this.check();
   }
 
-  save() { if (this.game.phase !== 'over') store.set('local', { id: this.id, names: this.names, ids: this.ids, game: this.game }); }
+  get held() { return localSave; }
+  get over() { return !!this.ended; }
+  save() { if (this.alive && this.game.phase !== 'over' && !localSave.save({ id: this.id, names: this.names, ids: this.ids, game: this.game })) stepAside(); }
   canStart() { return true; }
 
   async check() {
@@ -978,10 +1006,11 @@ class LocalGame extends Table {
   }
 
   async end() {
-    if (this.ended) return;
+    if (this.ended || !this.alive) return;
+    if (!this.held.mine()) { stepAside(); return; }
     this.ended = true;
     this.refresh();
-    store.remove('local');
+    localSave.remove();
     store.set('played', true);
     const g = this.game;
     const r = this.record();
