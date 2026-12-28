@@ -245,6 +245,86 @@ test('Chess: the board can be played from the keyboard', async () => {
   await context.close();
 });
 
+// A second tab in the same browser.
+async function secondTab(context, errors, path) {
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE + path, { waitUntil: 'networkidle' });
+  return page;
+}
+const steppedAside = (page) => page.getByText('This game is open in another tab').waitFor({ timeout: 5000 });
+
+test('Chess: a game is played in one tab at a time, and counts once', async () => {
+  const { context, page: a, errors } = await open('/chess/');
+  // As in a tab the browser has put to sleep, A isn't told what B does.
+  await a.addInitScript(() => {
+    for (const [on, type] of [[window, 'storage'], [document, 'visibilitychange']]) on.addEventListener(type, (e) => { if (window.asleep) e.stopImmediatePropagation(); }, true);
+  });
+  await a.reload({ waitUntil: 'networkidle' });
+  await a.getByRole('button', { name: /Play the computer/ }).click();
+  await a.getByRole('button', { name: /White/ }).click();
+  await a.locator('[data-sq="e2"]').waitFor();
+  await a.evaluate(() => { window.asleep = true; });
+  const b = await secondTab(context, errors, '/chess/#computer');
+  const answered = (page) => page.waitForFunction(() => document.querySelectorAll('.moves .mv')[1]?.textContent, null, { timeout: 15000 });
+  await b.click('[data-sq="d2"]');
+  await b.click('[data-sq="d4"]');
+  await answered(b);
+  const pgn = async () => (await savedKey(b, 'chess.v1.ai')).pgn;
+  const before = await pgn();
+  // A still shows the start. Its move isn't saved over B's game.
+  await a.click('[data-sq="e2"]');
+  await a.click('[data-sq="e4"]');
+  await steppedAside(a);
+  assert.equal(await pgn(), before);
+  // Carrying on in A brings B's moves, and B steps aside.
+  await a.evaluate(() => { window.asleep = false; });
+  await a.getByRole('button', { name: 'Play here' }).click();
+  await answered(a);
+  await steppedAside(b);
+  // It ends in A. B can't bring it back.
+  await a.getByRole('button', { name: 'Resign' }).click();
+  await a.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  await a.getByRole('heading', { name: 'You resigned' }).waitFor();
+  await b.getByRole('button', { name: 'Play here' }).click();
+  await b.getByRole('button', { name: /Play the computer/ }).waitFor();
+  const { games_played: played, rating } = await savedKey(b, 'chess.v1.player');
+  assert.equal(played, 1);
+  assert.match(await b.locator('#identity').innerText(), new RegExp(String(Math.round(rating))), 'B knows the new rating');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Backgammon and Word Tiles: a game on this device is played in one tab at a time', async () => {
+  for (const [path, mode, key] of [
+    ['/backgammon/', /Play the computer/, 'computer'], ['/backgammon/', /Two players, this device/, 'local'],
+    ['/words/', /Play the computer/, 'computer'], ['/words/', /this device/, 'local'],
+  ]) {
+    const { context, page: a, errors } = await open(path);
+    await a.locator('button.mode', { hasText: mode }).click();
+    await a.getByRole('button', { name: 'Start' }).click();
+    await a.locator('.board, .wboard').first().waitFor();
+    const b = await secondTab(context, errors, path + '#' + key);
+    await steppedAside(a);
+    const slot = `${path.slice(1, -1)}.v1.${key === 'local' ? 'local' : 'ai'}`;
+    const { id } = await savedKey(b, slot);
+    // Carrying on in A picks up the same game.
+    await a.getByRole('button', { name: 'Play here' }).click();
+    await a.locator('.board, .wboard').first().waitFor();
+    await steppedAside(b);
+    assert.equal((await savedKey(a, slot)).id, id, 'the same game');
+    // Leaving, then a new game in B, takes over from A.
+    await b.getByRole('button', { name: 'Home', exact: true }).click();
+    await b.locator('button.mode', { hasText: mode }).click();
+    await b.getByRole('button', { name: 'Start' }).click();
+    await b.locator('.board, .wboard').first().waitFor();
+    await steppedAside(a);
+    assert.notEqual((await savedKey(b, slot)).id, id);
+    assert.deepEqual(errors, [], path);
+    await context.close();
+  }
+});
+
 test('Chess: two friends play each other live', async () => {
   const a = await open('/chess/');
   await a.page.getByRole('button', { name: /Play a friend/ }).click();

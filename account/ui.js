@@ -98,6 +98,7 @@ setConflictResolver(async ({ name, player, updated }) => {
       { label: 'Keep this device’s', value: 'local', primary: true },
     ],
     dismissible: false,
+    className: 'which-game', // stays open whatever other tabs do
   });
   return choice || 'local';
 });

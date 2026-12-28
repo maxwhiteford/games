@@ -4,6 +4,7 @@ import { h, icon, sheet, confirm, toast, formatTime, registerServiceWorker } fro
 import { userStorage, users, currentUser } from '../../account/household.js';
 import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
+import { closeSheets } from '../../account/tabs.js';
 import * as G from './game.js';
 import { LEVELS } from './logic.js';
 import { PUZZLES } from './puzzles.js';
@@ -62,7 +63,7 @@ function catchUp() {
     selected = Math.max(0, game.values.findIndex((d) => !d));
     paused = false;
     // Such as "Pick a level", which would replace the other tab's new game.
-    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+    closeSheets();
   }
   render();
 }

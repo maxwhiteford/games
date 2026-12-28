@@ -12,6 +12,7 @@ import { h, icon, sheet, toast, confirm, registerServiceWorker } from '../../sha
 import { userStorage, currentUser, users } from '../../account/household.js';
 import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
+import { oneTab, elsewhere, closeSheets } from '../../account/tabs.js';
 import * as E from './engine.js';
 import { BoardView, tile } from './board.js';
 import { LEVELS } from './ai.js';
@@ -21,6 +22,8 @@ import { renderGuide } from './guide.js';
 const store = userStorage('words.v1');
 // Signed in: first fetch this player's latest saves from their other devices.
 await syncAtStart('words.v1');
+const aiSave = oneTab(store, 'ai');
+const localSave = oneTab(store, 'local');
 const app = document.getElementById('app');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -62,13 +65,27 @@ function route() {
   if (hash.startsWith('play/')) return openFriendGame(hash.slice(5));
   if (hash === 'computer' || hash === 'local') {
     const saved = store.get(hash === 'computer' ? 'ai' : 'local');
-    if (saved?.game?.phase === 'play') { current = hash === 'computer' ? new AiGame(saved) : new LocalGame(saved); return; }
+    if (saved?.game?.phase === 'play') { (hash === 'computer' ? aiSave : localSave).claim(); current = hash === 'computer' ? new AiGame(saved) : new LocalGame(saved); return; }
     location.hash = '';
     return;
   }
   renderHome();
 }
 window.addEventListener('hashchange', route);
+
+// Another tab now has the game on screen: leave it to that one.
+function stepAside() {
+  current.dispose();
+  current = null;
+  closeSheets();
+  document.body.className = 'home-view';
+  app.replaceChildren(elsewhere(route));
+}
+store.watch(() => {
+  if (!current?.held || current.over) return;
+  if (!current.held.mine()) stepAside();
+  else if (current.held.changed()) { closeSheets(); route(); }
+});
 
 function showGuide(section) {
   document.body.className = 'guide-view';
@@ -162,7 +179,8 @@ async function startComputerGame() {
   });
   if (!ok) return;
   store.set('level', level);
-  store.set('ai', { id: crypto.randomUUID(), level, game: E.newGame([myName(), 'Computer']) });
+  aiSave.claim();
+  aiSave.save({ id: crypto.randomUUID(), level, game: E.newGame([myName(), 'Computer']) });
   if (location.hash === '#computer') route(); else location.hash = 'computer';
 }
 
@@ -197,7 +215,8 @@ async function startLocalGame() {
   const ids = chosen.map((c) => c.id);
   store.set('localSeats', names.map((name, i) => ({ id: ids[i], name })));
   store.set('localNames', names);
-  store.set('local', { id: crypto.randomUUID(), ids, game: E.newGame(names), shown: -1 });
+  localSave.claim();
+  localSave.save({ id: crypto.randomUUID(), ids, game: E.newGame(names), shown: -1 });
   if (location.hash === '#local') route(); else location.hash = 'local';
 }
 
@@ -271,6 +290,16 @@ class Table {
     document.removeEventListener('keydown', this.onKey);
     this.disposed = true;
   }
+
+  // Saves a game kept on this device (`held` says where). False if another tab
+  // has it: this one has then stepped aside.
+  save() {
+    if (this.disposed) return false;
+    if (this.held.save(this.saved)) return true;
+    stepAside();
+    return false;
+  }
+  get over() { return this.game.phase === 'over'; }
 
   // ----- To be provided by each kind of game -----
   get game() { return this._game; }
@@ -631,7 +660,7 @@ class AiGame extends Table {
 
   names() { return [myName(), 'Computer']; }
   canMove() { return this.game.phase === 'play' && this.game.turn === 0 && !this.busy; }
-  save() { store.set('ai', this.saved); }
+  get held() { return aiSave; }
 
   async drive() {
     const g = this.game;
@@ -657,7 +686,7 @@ class AiGame extends Table {
   }
 
   after() {
-    this.save();
+    if (!this.save()) return;
     this.syncRack(true);
     this.refresh();
     if (this.game.phase === 'over') this.finish();
@@ -737,7 +766,7 @@ class LocalGame extends Table {
 
   get seat() { return this.game.turn; }
   canMove() { return this.game.phase === 'play' && this.saved.shown === this.game.turn; }
-  save() { store.set('local', this.saved); }
+  get held() { return localSave; }
   resignLabel() { return 'End game'; }
   resignText() {
     return this.game.names.length === 2 ? `${this.game.names[this.game.turn]} resigns and ${this.game.names[1 - this.game.turn]} wins.` : 'The game ends now, and the highest score wins.';
@@ -756,7 +785,7 @@ class LocalGame extends Table {
         : last.type === 'swap' ? `${g.names[last.player]} swapped ${plural(last.count, 'tile')}.` : `${g.names[last.player]} passed.`;
       this.cover.replaceChildren(
         h('p', lastText ? h('span.muted', lastText + ' ') : null, h('b', `Pass the device to ${g.names[g.turn]}.`)),
-        h('button.btn.primary', { type: 'button', onclick: () => { this.saved.shown = g.turn; this.save(); this.syncRack(); this.refresh(); } }, `Show ${g.names[g.turn]}’s tiles`));
+        h('button.btn.primary', { type: 'button', onclick: () => { this.saved.shown = g.turn; if (!this.save()) return; this.syncRack(); this.refresh(); } }, `Show ${g.names[g.turn]}’s tiles`));
     }
   }
 
@@ -769,7 +798,7 @@ class LocalGame extends Table {
   after() {
     this.saved.shown = -1;
     this.cursor = -1;
-    this.save();
+    if (!this.save()) return;
     this.tiles = [];
     this.refresh();
     if (this.game.phase === 'over') this.finish();
@@ -797,7 +826,8 @@ class LocalGame extends Table {
     }
     const choice = await this.showResult();
     if (choice === 'again') {
-      store.set('local', { id: crypto.randomUUID(), ids: this.saved.ids, game: E.newGame(g.names), shown: -1 });
+      localSave.claim();
+      localSave.save({ id: crypto.randomUUID(), ids: this.saved.ids, game: E.newGame(g.names), shown: -1 });
       route();
     } else if (choice === 'home') location.hash = '';
   }

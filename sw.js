@@ -31,12 +31,12 @@ const GAMES = {
   // household.js, so a change here is an update to every game too.
   account: {
     folder: 'account/',
-    version: '2026-12-28-07',
-    files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js', 'pictures.js', 'drawings.js', 'results.js'],
+    version: '2026-12-28-08',
+    files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js', 'pictures.js', 'drawings.js', 'results.js', 'tabs.js'],
   },
   sudoku: {
     folder: 'sudoku/',
-    version: '2026-12-28-06',
+    version: '2026-12-28-07',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/grid.js', 'js/logic.js', 'js/puzzles.js', 'js/transform.js',
@@ -54,7 +54,7 @@ const GAMES = {
   },
   chess: {
     folder: 'chess/',
-    version: '2026-12-28-06',
+    version: '2026-12-28-07',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',
@@ -64,7 +64,7 @@ const GAMES = {
   },
   backgammon: {
     folder: 'backgammon/',
-    version: '2026-12-28-06',
+    version: '2026-12-28-07',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',
@@ -73,7 +73,7 @@ const GAMES = {
   },
   words: {
     folder: 'words/',
-    version: '2026-12-28-05',
+    version: '2026-12-28-06',
     files: [
       '', 'css/app.css', 'words.txt',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',
