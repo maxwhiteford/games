@@ -23,8 +23,9 @@ import { ruleFor, gameName, tooBig } from './sync-rules.js';
 
 const STATE = 'site.v1.sync'; // { household, cursor, format }
 // Going up makes every device fetch everything once more. 2: devices could
-// have missed the saves of a player added on another device.
-const FORMAT = 2;
+// have missed the saves of a player added on another device. 3: the server's
+// counter could go backwards when a player was removed.
+const FORMAT = 3;
 const DATA = /^u\.([\w-]+)\.([a-z]+\.v\d+)\.(.+)$/;
 const META = /^s\.([\w-]+)\.([a-z]+\.v\d+)\.(.+)$/;
 const CHUNK = 50;
@@ -46,17 +47,21 @@ let changedHere = [];  // keys changed by the latest sync: [{ player, game, key 
 const listeners = new Set();
 let started = true;    // false while a game waits for its first sync
 let mustReload = false;
-let resolver = async () => 'local';
+let resolver = null;
 
 // Asks which of two games in progress to keep: resolves to 'local' or
-// 'remote'. account/ui.js sets one that shows a sheet.
+// 'remote'. account/ui.js sets one that shows a sheet. The kids' games don't
+// load it: there, both copies stay as they are until a page that can ask.
 export const setConflictResolver = (fn) => { resolver = fn; };
 
 // ---------- Merging what came from another device ----------
 
+// Resolves to false if the two copies clash and nobody could be asked. This
+// device's copy then still counts as changed, so it is sent again, and comes
+// back to be asked about, whenever the next page syncs.
 async function take(item) {
   const { player, game, key, value, version } = item;
-  if (!ruleFor(game, key) || !players().has(player)) return;
+  if (!ruleFor(game, key) || !players().has(player)) return true;
   const k = dataKey(player, game, key);
   const local = raw(k);
   const meta = getMeta(player, game, key);
@@ -66,6 +71,7 @@ async function take(item) {
   else {
     const r = ruleFor(game, key)(parse(meta.base), parse(local), parse(value));
     if (r.conflict) {
+      if (!resolver) return false;
       const choice = await resolver({ game, name: gameName(game), key, player, updated: item.updated });
       next = choice === 'remote' ? value : local;
     } else next = text(r.value);
@@ -80,6 +86,7 @@ async function take(item) {
     }
     setRaw(k, next);
   }
+  return true;
 }
 
 // ---------- Fetching and sending ----------
@@ -144,7 +151,7 @@ async function push({ keepalive = false } = {}) {
       for (let j = 0; j < batch.length; j++) {
         const it = batch[j], res = results[j] || {};
         if (res.ok) setMeta(it.player, it.game, it.key, { v: res.version, base: it.value });
-        else if (res.conflict) { conflicts++; await take(res); }
+        else if (res.conflict && await take(res)) conflicts++;
       }
     }
     if (!conflicts) return;

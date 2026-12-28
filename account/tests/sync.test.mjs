@@ -128,6 +128,34 @@ test('two different games in progress: the person is asked, and their choice is 
   assert.deepEqual(a.get('chess.v1', 'ai'), { pgn: 'B' });
 });
 
+test('a clash on a page that can’t ask is left for one that can, with both games safe', async () => {
+  const a = await device();
+  const b = await device();
+  a.set('hangman.v1', 'current', { n: 0 });
+  await a.run();
+  await b.run();
+  a.set('hangman.v1', 'current', { n: 'A' });
+  b.set('hangman.v1', 'current', { n: 'B' });
+  b.set('hangman.v1', 'settings', { sounds: false }); // still sent
+  await a.run();
+  const stored = () => JSON.parse(rows.get(`${PLAYER}|hangman.v1|current`).value);
+  posts = [];
+  await b.run();
+  assert.equal(posts.length, 1, 'sent once, not over and over');
+  await b.run();
+  assert.deepEqual([b.get('hangman.v1', 'current'), stored()], [{ n: 'B' }, { n: 'A' }]);
+  assert.ok(rows.has(`${PLAYER}|hangman.v1|settings`));
+
+  // The next page on the same device can ask.
+  const page = await import(`../sync.js?d=${++n}`);
+  let asked = 0;
+  page.setConflictResolver(async () => { asked++; return 'remote'; });
+  await b.on(() => page.sync());
+  await b.on(() => page.sync());
+  assert.equal(asked, 1);
+  assert.deepEqual(b.get('hangman.v1', 'current'), { n: 'A' });
+});
+
 test('a device that played before it was in step merges, rather than overwriting', async () => {
   const a = await device();
   const b = await device();

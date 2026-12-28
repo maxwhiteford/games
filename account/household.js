@@ -100,6 +100,18 @@ export function userStorage(prefix, id = currentUser().id) {
     get(k, fallback = null) { const v = ls.get(key(k)); return v == null ? fallback : v; },
     set(k, value) { if (frozen) return false; const ok = ls.set(key(k), value); wrote(key(k)); return ok; },
     remove(k) { if (frozen) return; ls.remove(key(k)); wrote(key(k)); },
+    // For a game that keeps its saves in memory: `fn(k)` runs when another tab
+    // or window saves one of this player's keys, and `fn(null)` when this page
+    // comes back into view, as any of them may have changed while it was away.
+    watch(fn) {
+      const tell = (k) => { if (!frozen) fn(k); };
+      window.addEventListener('storage', (e) => {
+        if (e.key == null) tell(null);
+        else if (e.key.startsWith(key(''))) tell(e.key.slice(key('').length));
+      });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) tell(null); });
+      window.addEventListener('pageshow', (e) => { if (e.persisted) tell(null); });
+    },
   };
 }
 

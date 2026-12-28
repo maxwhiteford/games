@@ -20,10 +20,15 @@ const settings = {
   showTimer: true,
   ...store.get('settings', {}),
 };
-const solved = store.get('solved', {}); // id → { best, hints }
+let solved = store.get('solved', {}); // id → { best, hints }
 
 const loadGame = (id) => G.fromJSON(store.get(`game.${id}`));
-const saveGame = (game) => store.set(`game.${game.id}`, game);
+let kept = true; // was the last save kept? (Not if storage is full.)
+const saveGame = (game) => { kept = store.set(`game.${game.id}`, game); };
+function saveSetting(key, value) {
+  Object.assign(settings, store.get('settings', {}), { [key]: value });
+  store.set('settings', settings);
+}
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -35,6 +40,38 @@ $('menu').addEventListener('click', () => (play ? playMenu() : libraryMenu()));
 timerEl.addEventListener('click', () => play && setPaused(!play.paused));
 
 let play = null; // the puzzle on screen: { p, game, paused, tool, hint, cursor, stroke, ... }
+
+// ---------- Other tabs ----------
+
+// The same player can have a puzzle open in two tabs. Every move is saved at
+// once, so what is saved is never older than what this tab shows: take it,
+// if another tab has played.
+function catchUp() {
+  if (!play || play.stroke || !kept) return;
+  const saved = loadGame(play.p.id);
+  if (!saved) return;
+  const { game } = play;
+  // Everything but the clock. (A list, as a loaded game's fields can be in another order.)
+  const moves = (g) => JSON.stringify([g.cells, g.hints, g.finished, !!g.counted, g.history, g.future]);
+  if (moves(saved) === moves(game)) { game.elapsed = Math.max(game.elapsed, saved.elapsed); return; }
+  play.game = saved;
+  play.hint = null;
+  renderPlay();
+}
+// The clock isn't a move: it must never save over another tab's.
+function saveClock() {
+  if (!play || play.stroke) return;
+  catchUp();
+  saveGame(play.game);
+}
+store.watch((key) => {
+  if (key?.startsWith('game.')) { catchUp(); return; }
+  Object.assign(settings, store.get('settings', {}));
+  solved = store.get('solved', solved);
+  if (!play) { const y = window.scrollY; showLibrary(); window.scrollTo(0, y); return; }
+  if (!key) catchUp();
+  renderPlay();
+});
 
 // ---------- Routing ----------
 
@@ -149,7 +186,8 @@ function openPuzzle(p) {
 const puzzleTitle = (p) => (solved[p.id] ? p.name : `${p.packName} ${p.number}`);
 
 function leavePlay() {
-  if (play) saveGame(play.game);
+  if (play) play.stroke = null;
+  saveClock();
   play = null;
 }
 
@@ -458,10 +496,10 @@ setInterval(() => {
   if (!play || play.game.finished || play.paused || document.hidden || document.querySelector('dialog[open]')) return;
   play.game.elapsed++;
   renderTimer();
-  if (play.game.elapsed % 5 === 0) saveGame(play.game);
+  if (play.game.elapsed % 5 === 0) saveClock();
 }, 1000);
-document.addEventListener('visibilitychange', () => { if (document.hidden && play) saveGame(play.game); });
-window.addEventListener('pagehide', () => { if (play) saveGame(play.game); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveClock(); });
+window.addEventListener('pagehide', saveClock);
 
 function nextUnsolved(after) {
   const all = PACKS.flatMap((k) => k.puzzles.map((d) => d.id));
@@ -473,6 +511,7 @@ function won() {
   const { p, game } = play;
   game.counted = true;
   saveGame(game);
+  solved = store.get('solved', solved); // another tab may have added to it
   const prev = solved[p.id];
   solved[p.id] = { best: Math.min(prev?.best ?? Infinity, game.elapsed), hints: game.hints };
   store.set('solved', solved);
@@ -528,7 +567,7 @@ function showSettings() {
     h('span', h('span.label', label), h('span.hint', hintText)),
     h('input.switch', {
       type: 'checkbox', checked: settings[key],
-      onchange: (e) => { settings[key] = e.target.checked; store.set('settings', settings); renderPlay(); },
+      onchange: (e) => { saveSetting(key, e.target.checked); renderPlay(); },
     }));
   sheet({
     title: 'Settings',

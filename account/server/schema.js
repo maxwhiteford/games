@@ -1,7 +1,7 @@
 // Households, sessions and saved game data, and the columns that turn Chess's
 // `players` table into each household's users. Created on first use, so a
-// deploy needs no database step; chess/migrations/0005_households.sql and
-// 0006_game_data.sql have the same SQL.
+// deploy needs no database step; chess/migrations/0005_households.sql,
+// 0006_game_data.sql and 0007_game_data_floor.sql have the same SQL.
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS households (
@@ -39,6 +39,8 @@ export const SCHEMA = [
     PRIMARY KEY (player_id, game, key)
   )`,
   'CREATE INDEX IF NOT EXISTS idx_game_data_seq ON game_data(seq)',
+  // One row: the highest `seq` of any deleted row, so the counter never goes back.
+  'CREATE TABLE IF NOT EXISTS game_data_floor (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL)',
 ];
 
 // Columns added to `players` (SQLite has no ADD COLUMN IF NOT EXISTS).
