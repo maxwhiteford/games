@@ -29,12 +29,52 @@ const settings = {
   showTimer: true,
   ...store.get('settings', {}),
 };
-const stats = store.get('stats', {}); // level → { started, solved, best, total, clean }
+let stats = store.get('stats', {}); // level → { started, solved, best, total, clean }
 let game = G.fromJSON(store.get('current'));
 
-const save = () => { if (game) store.set('current', G.toJSON(game)); };
-const saveStats = () => store.set('stats', stats);
-const levelStats = (level) => (stats[level] ||= { started: 0, solved: 0, best: null, total: 0, clean: 0 });
+let kept = true; // was the last save kept? (Not if storage is full.)
+const save = () => { if (game) kept = store.set('current', G.toJSON(game)); };
+// Changes one level's stats, starting from what is saved: another tab may have
+// added to them.
+function updateStats(level, change) {
+  stats = store.get('stats', stats);
+  change(stats[level] ||= { started: 0, solved: 0, best: null, total: 0, clean: 0 });
+  store.set('stats', stats);
+}
+function saveSetting(key, value) {
+  Object.assign(settings, store.get('settings', {}), { [key]: value });
+  store.set('settings', settings);
+}
+
+// The same player can have Sudoku open in two tabs. Every move is saved at
+// once, so what is saved is never older than what this tab shows: take it,
+// if another tab has played.
+function catchUp() {
+  const saved = kept && G.fromJSON(store.get('current'));
+  if (!saved) return;
+  // Everything but the clock. (A list, as a loaded game's fields can be in another order.)
+  const moves = (g) => JSON.stringify([g.seed, g.values, g.notes, g.removed, g.hints, g.finished, !!g.counted, g.history, g.future]);
+  if (game && moves(saved) === moves(game)) { game.elapsed = Math.max(game.elapsed, saved.elapsed); return; }
+  const another = !game || saved.seed !== game.seed;
+  game = saved;
+  hint = null;
+  if (another) {
+    selected = Math.max(0, game.values.findIndex((d) => !d));
+    paused = false;
+    // Such as "Pick a level", which would replace the other tab's new game.
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  }
+  render();
+}
+// The clock isn't a move: it must never save over another tab's.
+const saveClock = () => { catchUp(); save(); };
+store.watch((key) => {
+  if (key === 'current') { catchUp(); return; }
+  Object.assign(settings, store.get('settings', {}));
+  stats = store.get('stats', stats);
+  if (!key) catchUp();
+  render();
+});
 
 // ---------- Screen state ----------
 
@@ -305,11 +345,11 @@ setInterval(() => {
   if (!game || game.finished || paused || document.hidden || document.querySelector('dialog[open]')) return;
   game.elapsed++;
   renderTimer();
-  if (game.elapsed % 5 === 0) save();
+  if (game.elapsed % 5 === 0) saveClock();
 }, 1000);
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-window.addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveClock(); });
+window.addEventListener('pagehide', saveClock);
 
 // ---------- Starting and finishing ----------
 
@@ -327,8 +367,7 @@ function pickIndex(level) {
 
 function start(level) {
   game = G.newGame(level, { index: pickIndex(level) });
-  levelStats(level).started++;
-  saveStats();
+  updateStats(level, (s) => { s.started++; });
   selected = game.values.findIndex((d) => !d);
   notesMode = false;
   paused = false;
@@ -375,21 +414,25 @@ async function newGameFlow() {
 
 function finish() {
   game.counted = true;
-  const s = levelStats(game.level);
-  s.solved++;
-  s.total += game.elapsed;
-  if (!game.hints) s.clean++;
-  const best = s.best == null || game.elapsed < s.best;
-  if (best) s.best = game.elapsed;
-  saveStats();
+  const done = game;
+  let best, again;
+  updateStats(game.level, (s) => {
+    s.solved++;
+    s.total += game.elapsed;
+    if (!game.hints) s.clean++;
+    best = s.best == null || game.elapsed < s.best;
+    if (best) s.best = game.elapsed;
+    again = s.solved > 1;
+  });
   save();
   render();
   setTimeout(async () => {
+    if (game !== done) return; // another tab has started a new one
     const choice = await sheet({
       title: 'Solved!',
       body: h('div.done',
         h('div.stats',
-          h('div.stat', h('div.v', formatTime(game.elapsed)), h('div.k', best && s.solved > 1 ? 'New best time' : 'Time')),
+          h('div.stat', h('div.v', formatTime(game.elapsed)), h('div.k', best && again ? 'New best time' : 'Time')),
           h('div.stat', h('div.v', LEVEL_INFO[game.level].name), h('div.k', 'Level')),
           h('div.stat', h('div.v', String(game.hints)), h('div.k', game.hints === 1 ? 'Hint' : 'Hints'))),
         game.hints ? null : h('p.muted', 'No hints. Nicely done.')),
@@ -452,7 +495,7 @@ function showSettings() {
     h('span', h('span.label', label), h('span.hint', hintText)),
     h('input.switch', {
       type: 'checkbox', checked: settings[key],
-      onchange: (e) => { settings[key] = e.target.checked; store.set('settings', settings); render(); },
+      onchange: (e) => { saveSetting(key, e.target.checked); render(); },
     }));
   sheet({
     title: 'Settings',

@@ -133,6 +133,67 @@ test('Nonogram: paint a square, then finish a puzzle with hints', async () => {
   await context.close();
 });
 
+// The clock saves every 5 seconds: long enough for an idle tab to do it.
+const CLOCK = 6500;
+const savedKey = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.${k}`)), key);
+
+test('Sudoku: two tabs show the same game, and neither loses the other’s records', async () => {
+  const { context, page: a, errors } = await open('/sudoku/');
+  const b = await context.newPage();
+  b.on('pageerror', (e) => errors.push(e.message));
+  await b.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  // Both ask for a level. Picking one in A answers B too.
+  await a.getByRole('button', { name: /^Easy/ }).click();
+  await b.waitForFunction(() => !document.querySelector('dialog[open]') && document.querySelectorAll('.board .cell.given').length > 20);
+  const label = (page, i) => page.locator('.board .cell').nth(i).getAttribute('aria-label');
+  const i = await a.evaluate(() => [...document.querySelectorAll('.board .cell')].findIndex((c) => /empty/i.test(c.getAttribute('aria-label'))));
+  await a.locator('.board .cell').nth(i).click();
+  await a.getByRole('button', { name: '7', exact: true }).click();
+  await b.waitForFunction((n) => /\b7\b/.test(document.querySelectorAll('.board .cell')[n].getAttribute('aria-label')), i);
+  // B's clock runs, and it is closed: neither puts back an older game. Nor
+  // does the clock, in either tab, close a hint A is reading.
+  await a.getByRole('button', { name: 'Hint' }).click();
+  await b.waitForTimeout(CLOCK);
+  assert.ok(await a.locator('.hint-actions').isVisible());
+  await b.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await a.reload({ waitUntil: 'networkidle' });
+  assert.match(await label(a, i), /\b7\b/);
+  // A new game in each tab: both count.
+  await b.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  for (const page of [a, b]) {
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'New game' }).click();
+    await page.locator('dialog', { hasText: 'Start a new game?' }).getByRole('button', { name: 'New game' }).click({ timeout: 2000 }).catch(() => {});
+    await page.getByRole('button', { name: /^Easy/ }).click();
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  }
+  assert.equal((await savedKey(a, 'sudoku.v1.stats')).easy.started, 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Nonogram: two tabs show the same puzzle, and both keep what they solve', async () => {
+  const { context, page: a, errors } = await open('/nonogram/');
+  const ids = await a.evaluate(() => [...document.querySelectorAll('a.puzzle-card')].slice(0, 2).map((c) => c.hash));
+  const b = await context.newPage();
+  b.on('pageerror', (e) => errors.push(e.message));
+  for (const page of [a, b]) { await page.goto(BASE + '/nonogram/' + ids[0], { waitUntil: 'networkidle' }); await page.locator('.board .cell').first().waitFor(); }
+  await a.locator('.board .cell').nth(7).click();
+  await b.waitForFunction(() => /filled/.test(document.querySelectorAll('.board .cell')[7].getAttribute('aria-label')));
+  await a.getByRole('button', { name: 'Hint' }).click();
+  await b.waitForTimeout(CLOCK);
+  await a.locator('.hint-actions .btn.primary').click({ timeout: 1000 });
+  assert.match(await a.locator('.board .cell').nth(7).getAttribute('aria-label'), /filled/);
+  // Each solves a different puzzle.
+  await b.goto(BASE + '/nonogram/', { waitUntil: 'networkidle' });
+  await b.goto(BASE + '/nonogram/' + ids[1], { waitUntil: 'networkidle' });
+  await hintUntilDone(a);
+  await hintUntilDone(b);
+  await until(b, () => Object.keys(JSON.parse(localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.nonogram.v1.solved`)) || {}).length === 2, { timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('Chess: play the computer, and it answers', async () => {
   const { context, page, errors } = await open('/chess/');
   await page.getByRole('button', { name: /Play the computer/ }).click();

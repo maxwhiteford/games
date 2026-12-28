@@ -201,7 +201,7 @@ async function handle(request, env, path) {
       if ((await usersOf(env, hid)).length <= 1) return fail(400, 'A household needs at least one player.');
       await env.DB.batch([
         env.DB.prepare('UPDATE players SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(t, t, id),
-        forgetPlayer(env, id),
+        ...forgetPlayer(env, id),
       ]);
       await forgetPlayerPictures(env, id).catch(() => {});
       return json(await me(env, session.household));
@@ -230,7 +230,7 @@ async function handle(request, env, path) {
     const t = Date.now();
     for (const u of await usersOf(env, hid)) await forgetPlayerPictures(env, u.id).catch(() => {});
     await env.DB.batch([
-      forgetHousehold(env, hid),
+      ...forgetHousehold(env, hid),
       env.DB.prepare(`UPDATE players SET display_name = 'Deleted player', household_id = NULL, deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE household_id = ?`).bind(t, t, hid),
       env.DB.prepare('DELETE FROM sessions WHERE household_id = ?').bind(hid),
       env.DB.prepare('DELETE FROM households WHERE id = ?').bind(hid),

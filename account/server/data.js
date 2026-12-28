@@ -15,7 +15,9 @@
 //
 // Every write also takes the next number of one counter for the whole table
 // (`seq`). A device remembers the highest it has seen, and next time asks
-// only for what came after.
+// only for what came after. So the counter must never go backwards, even when
+// the rows with the highest numbers go with a removed player: the highest one
+// ever deleted is kept in `game_data_floor`.
 
 import { tooBig } from '../sync-rules.js';
 
@@ -25,7 +27,8 @@ const PAGE = 500;              // rows per GET
 
 const GAME = /^[a-z]{2,20}\.v\d{1,3}$/;
 const KEY = /^[\w.-]{1,80}$/;
-const NEXT_SEQ = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM game_data)';
+const NEXT_SEQ = `(SELECT MAX(COALESCE((SELECT MAX(seq) FROM game_data), 0),
+                         COALESCE((SELECT seq FROM game_data_floor WHERE id = 1), 0)) + 1)`;
 
 const row = (r) => ({ player: r.player_id, game: r.game, key: r.key, value: r.value, version: r.version, updated: r.updated_at });
 
@@ -87,7 +90,17 @@ export async function putData(env, householdId, items) {
   return { results };
 }
 
-// Forgets a player's saved data (when they are removed from a household).
-export const forgetPlayer = (env, playerId) => env.DB.prepare('DELETE FROM game_data WHERE player_id = ?').bind(playerId);
-export const forgetHousehold = (env, householdId) =>
-  env.DB.prepare('DELETE FROM game_data WHERE player_id IN (SELECT id FROM players WHERE household_id = ?)').bind(householdId);
+// Forgets a player's saved data (when they are removed from a household), or a
+// whole household's. Each is a list of statements to run in one batch.
+const keepCounter = (env) => env.DB.prepare(
+  `INSERT INTO game_data_floor (id, seq) SELECT 1, COALESCE(MAX(seq), 0) FROM game_data WHERE true
+   ON CONFLICT(id) DO UPDATE SET seq = MAX(seq, excluded.seq)`,
+);
+export const forgetPlayer = (env, playerId) => [
+  keepCounter(env),
+  env.DB.prepare('DELETE FROM game_data WHERE player_id = ?').bind(playerId),
+];
+export const forgetHousehold = (env, householdId) => [
+  keepCounter(env),
+  env.DB.prepare('DELETE FROM game_data WHERE player_id IN (SELECT id FROM players WHERE household_id = ?)').bind(householdId),
+];

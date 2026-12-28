@@ -31,12 +31,12 @@ const GAMES = {
   // household.js, so a change here is an update to every game too.
   account: {
     folder: 'account/',
-    version: '2026-12-28-06',
+    version: '2026-12-28-07',
     files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js', 'pictures.js', 'drawings.js', 'results.js'],
   },
   sudoku: {
     folder: 'sudoku/',
-    version: '2026-12-28-05',
+    version: '2026-12-28-06',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/grid.js', 'js/logic.js', 'js/puzzles.js', 'js/transform.js',
@@ -45,7 +45,7 @@ const GAMES = {
   },
   nonogram: {
     folder: 'nonogram/',
-    version: '2026-12-28-05',
+    version: '2026-12-28-06',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/puzzles.js', 'js/solver.js',
@@ -152,14 +152,19 @@ self.addEventListener('install', (event) => {
     // once every one of its files has arrived.
     for (const id of Object.keys(GAMES)) {
       const name = cacheName(id);
-      if (await caches.has(name)) continue;
+      const had = await caches.has(name);
       const cache = await caches.open(name);
+      // An earlier download may have been cut off (the page closed, the browser
+      // stopped), leaving a cache with nothing in it: look, don't assume.
+      const base = new URL(GAMES[id].folder, new URL(ROOT, self.location));
+      const saved = new Set((await cache.keys()).map((r) => r.url));
+      const missing = GAMES[id].files.map((f) => new URL(f, base).href).filter((url) => !saved.has(url));
+      if (!missing.length) continue;
       try {
         // Skip the browser's HTTP cache so a new version never saves stale files.
-        const base = new URL(GAMES[id].folder, new URL(ROOT, self.location));
-        await cache.addAll(GAMES[id].files.map((f) => new Request(new URL(f, base), { cache: 'reload' })));
+        await cache.addAll(missing.map((url) => new Request(url, { cache: 'reload' })));
       } catch (err) {
-        await caches.delete(name);
+        if (!had) await caches.delete(name);
         throw err;
       }
     }

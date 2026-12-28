@@ -676,6 +676,45 @@ test('a player added on one device brings their games to another that opens a ga
   await b.context.close();
 });
 
+test('saves made after a player is removed still reach other devices', async () => {
+  const { context, page } = await open('/account/');
+  await createHousehold(page, { name: 'Pat' });
+  const pat = (await household(page)).current;
+  const lou = await addPlayer(page, 'Lou');
+  const put = async (player, key) => (await (await page.request.post(BASE + '/account/api/data', { data: { items: [{ player, game: 'sudoku.v1', key, value: '1', version: 0 }] } })).json()).results[0];
+  const since = async (cursor) => (await page.request.get(BASE + `/account/api/data?since=${cursor}`)).json();
+  assert.ok((await put(pat, 'settings')).ok);
+  for (const key of ['settings', 'stats', 'played']) assert.ok((await put(lou, key)).ok);
+  const { cursor } = await since(0); // another device has seen everything
+  assert.equal((await page.request.delete(BASE + `/account/api/users/${lou}`, { data: {} })).status(), 200);
+  assert.ok((await put(pat, 'stats')).ok);
+  assert.deepEqual((await since(cursor)).items.map((x) => x.key), ['stats']);
+  await context.close();
+});
+
+test('a Hangman clash is left alone in Hangman, and asked about on the home page', async () => {
+  const { a, b } = await twoDevices();
+  const id = (await household(a.page)).current;
+  const key = `u.${id}.hangman.v1.current`;
+  const game = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k))?.id, key);
+  // Each device has its own game, as if played while apart (set from a page that doesn’t sync).
+  for (const o of [a, b]) await o.page.goto(BASE + '/icons/favicon.svg', { waitUntil: 'load' });
+  await a.page.evaluate((k) => localStorage.setItem(k, '{"id":"from-a"}'), key);
+  await b.page.evaluate((k) => localStorage.setItem(k, '{"id":"from-b"}'), key);
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'hangman.v1', 'current');
+  await b.page.goto(BASE + '/tug/', { waitUntil: 'networkidle' });
+  assert.equal(await game(b.page), 'from-b');
+  assert.equal((await onServer(b.page, 'hangman.v1', 'current')).id, 'from-a', 'the other device’s is safe too');
+  await b.page.goto(BASE + '/');
+  const ask = b.page.locator('dialog', { hasText: 'Which Hangman game?' });
+  await ask.waitFor();
+  await ask.getByRole('button', { name: 'Keep the other device’s' }).click();
+  await b.page.waitForFunction((k) => JSON.parse(localStorage.getItem(k)).id === 'from-a', key);
+  await a.context.close();
+  await b.context.close();
+});
+
 test('a save that is too big is refused on its own', async () => {
   const { context, page } = await open('/account/');
   await createHousehold(page);
