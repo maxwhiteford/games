@@ -886,8 +886,8 @@ class AiGame extends Table {
     const g = this.game;
     const won = g.winner === YOU;
     const body = {
-      gameId: this.id, playerId: player.id, playerSide: YOU, won, points: g.points, kind: kindCode(g.kind),
-      cube: g.cube.enabled, turns: turnsPlayed(g), level: this.strength.level,
+      gameId: this.id, playerId: player.id, playerSide: YOU, cube: g.cube.enabled, level: this.strength.level,
+      log: g.log, // the server plays it through again to see who won
     };
     const before = player.rating;
     let ratingLine;
@@ -907,7 +907,7 @@ class AiGame extends Table {
         if (await sendLater(err)) {
           store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
           ratingLine = err.status ? 'Your rating couldn’t be updated just now. It will be next time you open Backgammon.' : 'You are offline: your rating will update when you are back online.';
-        }
+        } else ratingLine = 'This game couldn’t be added to your rating.';
       }
     }
     if (!this.alive) return;

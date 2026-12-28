@@ -172,7 +172,7 @@ test('nobody can play as, or see the games of, another household’s player', as
   await createHousehold(b.page);
 
   const finish = (page, playerId) => page.request.post(BASE + '/chess/api/game/ai/finish', {
-    data: { gameId: crypto.randomUUID(), playerId, playerColor: 'w', result: '1-0', aiLevel: 1, pgn: '', ply: 0 },
+    data: { gameId: crypto.randomUUID(), playerId, playerColor: 'w', result: '1-0', aiLevel: 1, pgn: '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0' },
   });
   // Fay's own household can.
   const mine = await finish(a.page, fay);
@@ -520,7 +520,7 @@ test('Backgammon on one device between two household players counts towards both
   // Both have played one rated game; the history shows it.
   const { leaderboard } = await (await page.request.get(BASE + '/backgammon/api/leaderboard?household=1')).json();
   assert.deepEqual(leaderboard.map((p) => [p.display_name, p.games_played]).sort(), [['Jo', 1], ['Kit', 1]]);
-  await page.locator('.row', { hasText: 'v Kit' }).waitFor();
+  await page.locator('.row', { hasText: 'v Kit' }).filter({ hasText: 'resigned' }).waitFor();
 
   // Someone from outside the household can't be rated against.
   const res = await page.request.post(BASE + '/backgammon/api/game/local/finish', {
@@ -575,6 +575,35 @@ test('Chess: coming back to an online game that has ended says so', async () => 
   for (const p of [a, b]) { assert.deepEqual(p.errors, []); await p.context.close(); }
 });
 
+test('a made-up win against the computer isn’t rated', async () => {
+  const { context, page } = await open('/account/');
+  await createHousehold(page);
+  const playerId = (await household(page)).current;
+  const finish = (game, data) => page.request.post(BASE + `/${game}/api/game/ai/finish`, { data: { gameId: crypto.randomUUID(), playerId, ...data } });
+  for (const pgn of [undefined, '', '1. e4 e5', '1. Qh7# 1-0']) {
+    assert.equal((await finish('chess', { playerColor: 'w', result: '1-0', pgn })).status(), 422, String(pgn));
+  }
+  const opening = { type: 'opening', white: 6, black: 1, ties: [], player: 0 };
+  for (const log of [[], [opening], [opening, { type: 'resign', player: 1 }]]) {
+    assert.equal((await finish('backgammon', { playerSide: 0, won: true, points: 3, log })).status(), 422);
+  }
+  // Claiming a win in a game that was resigned records what happened.
+  const res = await finish('backgammon', { playerSide: 0, won: true, points: 192, log: [opening, { type: 'resign', player: 0 }] });
+  const { player } = await res.json();
+  assert.deepEqual([player.games_played, player.wins, player.losses, player.points_lost], [1, 0, 1, 1]);
+  const { leaderboard } = await (await page.request.get(BASE + '/chess/api/leaderboard?household=1')).json();
+  assert.equal(leaderboard[0].games_played, 0);
+  // The player is told, and it isn't sent again and again.
+  await page.route('**/api/game/ai/finish', (r) => r.fulfill({ status: 422, body: '{}' }));
+  await page.goto(BASE + '/chess/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Play the computer/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'White' }).click();
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.locator('dialog.sheet').getByRole('button', { name: 'Resign' }).click();
+  await page.getByText('This game couldn’t be added to your rating.').waitFor();
+  await context.close();
+});
+
 for (const game of ['chess', 'backgammon']) {
   test(`${game}: a result the server couldn’t take is sent again, and counts once`, async () => {
     const { context, page } = await open('/account/');
@@ -590,6 +619,7 @@ for (const game of ['chess', 'backgammon']) {
     await result.waitFor();
     const saved = () => page.evaluate((g) => JSON.parse(localStorage.getItem(`u.${JSON.parse(localStorage.getItem('site.v1.household')).current}.${g}.v1.pending`)), game);
     const [body] = await saved();
+    assert.ok(game === 'chess' ? body.pgn : body.log?.length, 'the server gets the moves to check');
     await page.goto(BASE + `/${game}/`, { waitUntil: 'networkidle' });
     assert.equal((await saved()).length, 1, 'still failing, still waiting');
     await page.unroute('**/api/game/ai/finish');

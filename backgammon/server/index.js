@@ -8,9 +8,13 @@
 
 import { updateRating } from '../../chess/js/shared/rating.js';
 import { ensurePlayer, ensureSchema, getPlayer, recordFor } from './db.js';
+import { checkGame } from './check.js';
 import { actingAs, getSession, ensureSchema as ensureAccounts } from '../../account/server/index.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+// Games sent by a page from before logs were sent (28 December 2026), such as
+// one waiting on a device that was offline, are still taken until this day.
+const LOGS_NEEDED = Date.UTC(2027, 0, 25);
 const KINDS = new Set(['single', 'gammon', 'backgammon', 'drop', 'resign']);
 const forbidden = () => json({ error: 'Sign in to the household this player belongs to.' }, 403);
 const isId = (id) => typeof id === 'string' && /^[\w-]{8,64}$/.test(id);
@@ -83,16 +87,25 @@ async function handleApi(request, env, path) {
   // opponent of the player's own rating, as in Chess. Sending the same game
   // twice (two tabs, a retry after going offline) only counts it once.
   if (path === '/game/ai/finish' && request.method === 'POST') {
-    const b = await request.json(); // { gameId, playerId, playerName?, playerSide, won, points, kind, cube, turns, level }
+    const b = await request.json(); // { gameId, playerId, playerSide, cube, level, log }, and from older pages { won, points, kind, turns }
     if (!isId(b.gameId) || !isId(b.playerId)) return json({ error: 'bad id' }, 400);
     const w = await actingAs(request, env, b.playerId);
     if (w.status === 'forbidden') return forbidden();
     if (w.status === 'guest') return json({ player: null, guest: true });
-    const player = await ensurePlayer(env, b.playerId);
-    const won = !!b.won;
-    const points = Math.min(192, Math.max(1, Math.floor(Number(b.points)) || 1));
-    const kind = KINDS.has(b.kind) ? b.kind : 'single';
     const side = b.playerSide === 1 ? 1 : 0;
+    let won = !!b.won;
+    let points = Math.min(192, Math.max(1, Math.floor(Number(b.points)) || 1));
+    let kind = KINDS.has(b.kind) ? b.kind : 'single';
+    let turns = Math.floor(Number(b.turns)) || 0;
+    if (b.log !== undefined || Date.now() >= LOGS_NEEDED) {
+      const g = checkGame({ log: b.log, cube: b.cube, side });
+      if (!g) return json({ error: 'That game could not be checked, so it is not rated.' }, 422);
+      won = g.winner === side;
+      points = g.points;
+      kind = typeof g.kind === 'number' ? ['', 'single', 'gammon', 'backgammon'][g.kind] : g.kind;
+      turns = g.log.filter((e) => e.type === 'move').length;
+    }
+    const player = await ensurePlayer(env, b.playerId);
     const upd = updateRating(player, player.rating, won ? 1 : 0);
     const t = Date.now();
     const ids = side === 0 ? [player.id, null] : [null, player.id];
@@ -104,7 +117,7 @@ async function handleApi(request, env, path) {
        ON CONFLICT(id) DO NOTHING`
     ).bind(
       b.gameId, ids[0], ids[1], names[0], names[1], Math.floor(Number(b.level)) || null,
-      won ? side : 1 - side, kind, points, b.cube ? 1 : 0, Math.floor(Number(b.turns)) || 0,
+      won ? side : 1 - side, kind, points, b.cube ? 1 : 0, turns,
       player.rating, player.rating, upd.rating, upd.rating, t, t, t
     );
     await env.DB.batch([recordFor(env, player.id, { rating: upd.rating, rd: upd.rd, won, points }, b.gameId), saveGame]);

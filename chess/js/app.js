@@ -595,7 +595,7 @@ class AiGame {
         if (await sendLater(err)) {
           store.set('pending', [...pending().filter((b) => b.gameId !== this.id), body]);
           ratingLine = err.status ? 'Your rating couldn’t be updated just now. It will be next time you open Chess.' : 'You are offline: your rating will update when you are back online.';
-        }
+        } else ratingLine = 'This game couldn’t be added to your rating.';
       }
     }
     const title = { win: 'You won!', loss: resigned ? 'You resigned' : 'Checkmate. You lost', draw: 'It’s a draw' }[outcome];
