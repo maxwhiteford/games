@@ -33,7 +33,7 @@ There is no build step anywhere. Every file in the repository is served as it is
 - `worker.js` sends `/account/api/…` to the household accounts in `account/server/`, `/chess/api/…` and `/chess/ws/…` to the chess server code in `chess/server/`, `/backgammon/api/…` and `/backgammon/ws/…` to `backgammon/server/`, and `/words/ws/…` to `words/server/`. Everything else is a static file.
 - Households, Chess and Backgammon use one D1 database (`chess_db`). Its schema is in `chess/migrations/`. Players are the households' players, shared by every game; Chess and Backgammon each have their own ratings. The household tables and Backgammon's (`bg_*`) are created on first use.
 - Games between friends run in Durable Objects: `GameRoom` for Chess, `BackgammonRoom` for Backgammon and `WordsRoom` for Word Tiles (which needs no database: its online games aren't rated).
-- `_headers` stops browsers caching each game's page, the manifest and the service workers, so updates arrive promptly.
+- `_headers` stops browsers caching each game's page, the manifest and the service workers, so updates arrive promptly. It also sends every page's security headers: a page can only use scripts, styles and servers from this site, and scripts must be files, never written in the page. After changing those, bump every `version` in `sw.js`, as devices keep pages with their headers. `worker.js` adds the same kind of headers to the servers' replies.
 
 ## Running it locally
 

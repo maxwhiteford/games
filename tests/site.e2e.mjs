@@ -194,6 +194,32 @@ test('Nonogram: two tabs show the same puzzle, and both keep what they solve', a
   await context.close();
 });
 
+test('pages, files and servers all send the security headers, and scripts in a page don’t run', async () => {
+  const { context, page } = await open('/');
+  const get = async (path) => (await page.request.get(BASE + path)).headers();
+  for (const path of ['/', '/sudoku/', '/account/', '/drawing/', '/chess/js/app.js', '/sw.js']) {
+    const h = await get(path);
+    assert.match(h['content-security-policy'] || '', /script-src 'self';.*frame-ancestors 'none'/, path);
+    assert.equal(h['x-content-type-options'], 'nosniff', path);
+    assert.equal(h['x-frame-options'], 'DENY', path);
+  }
+  assert.equal((await get('/sudoku/'))['cache-control'], 'no-store', 'the other rules still apply');
+  for (const path of ['/account/api/me', '/chess/api/leaderboard', '/backgammon/api/leaderboard']) {
+    const h = await get(path);
+    assert.match(h['content-security-policy'] || '', /default-src 'none'/, path);
+    assert.equal(h['x-content-type-options'], 'nosniff', path);
+  }
+  await page.evaluate(() => {
+    const s = document.createElement('script');
+    s.textContent = 'window.ran = true';
+    document.body.append(s);
+    document.body.insertAdjacentHTML('beforeend', '<img src="/none.png" onerror="window.ran = true">');
+  });
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.ran), undefined);
+  await context.close();
+});
+
 test('Chess: play the computer, and it answers', async () => {
   const { context, page, errors } = await open('/chess/');
   await page.getByRole('button', { name: /Play the computer/ }).click();

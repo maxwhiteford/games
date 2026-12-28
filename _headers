@@ -1,3 +1,19 @@
+# Every file. (The servers' replies get theirs in worker.js.)
+#
+# Content-Security-Policy: a page may only load, run and talk to things from
+# this site, and can't be shown inside another one. No scripts inside a page:
+# they must be files. Drawing shows its pictures from blob: addresses.
+#
+# Devices keep each page with the headers it came with, so after changing these
+# bump every version in sw.js.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000
+
 /
   Cache-Control: no-store
 

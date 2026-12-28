@@ -19,6 +19,11 @@ const TYPES = {
   '.woff2': 'font/woff2', '.txt': 'text/plain',
 };
 
+// The headers every file has on the live site (the /* rule in _headers), such
+// as the policy on what a page may load.
+const rule = (await readFile(join(ROOT, '_headers'), 'utf8')).match(/^\/\*\n((?: {2}.*\n)+)/m)[1];
+const HEADERS = Object.fromEntries(rule.trim().split('\n').map((l) => l.trim().split(/:\s(.*)/).slice(0, 2)));
+
 const server = createServer(async (req, res) => {
   try {
     let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -32,7 +37,7 @@ const server = createServer(async (req, res) => {
     const file = join(ROOT, path);
     if (!file.startsWith(ROOT)) throw new Error('outside');
     if ((await stat(file)).isDirectory()) throw new Error('dir');
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.writeHead(200, { ...HEADERS, 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
     res.end(await readFile(file));
   } catch {
     res.writeHead(404);
