@@ -8,8 +8,8 @@ Who is playing, on every game on the site, and household accounts. The page is a
 - **Signing in is optional.** Signed out, the players live on the device only, and everything works offline. Chess and Backgammon keep each player's rating on the device, so the computer still plays at their level, but games with friends online are unrated and nobody appears on a leaderboard.
 - **A household account** has one username and password, and up to 12 players. Signed in, every device shares the household's players. Their Chess and Backgammon ratings are kept on the server, games between two signed-in players online are rated, and players appear on the leaderboards (by their own name only; the household's name is never shown). Each leaderboard also has an "Our household" view.
 - **Creating a household** takes the device's players with it, with their ratings. A player from before households (one with a rating on the leaderboard) keeps that rating once their household claims them; players nobody claims stay off the leaderboard.
-- **Signing in on a device that already has players** asks what to do with each one: add them to the household, treat them as one of the household's players (their saved games move across), or leave them on the device.
-- **Signing out** leaves the device with a fresh player of its own. The household's saved games stay on the device for the next sign in.
+- **Signing in on a device that already has players** asks what to do with each one: add them to the household, treat them as one of the household's players (their saved games move across), or leave them on the device. Their drawings move with their saved games. Anyone left out (or who couldn't be added just then) is shown on the household page as "Only on this device", to add later.
+- **Signing out** gives the device back any players of its own that didn't join the household, or else a fresh one. The household's saved games stay on the device for the next sign in.
 
 ## Saved games on every device
 
@@ -25,7 +25,7 @@ The rules for each saved key are in `sync-rules.js`; anything a game saves that 
 
 ### Drawing's pictures
 
-Pictures are too big for the saved-data table, so they go to an R2 bucket (`games-pictures`, bound as `PICTURES`). The list of each player's drawings is ordinary saved data (a `drawing.v1` key `pic.<id>` per drawing), and `pictures.js` compares it with the pictures on the device: a drawing changed only on this device is sent, one changed only elsewhere is fetched, and one changed on both is **kept twice** (this device's copy becomes a new drawing), so a picture is never lost. A drawing deleted on one device is deleted on the others, unless it was changed there since. The drawing open on screen is left alone until it is closed. Pictures are sent when a drawing is closed, about 15 seconds after it is saved, and when the page comes back.
+Pictures are too big for the saved-data table, so they go to an R2 bucket (`games-pictures`, bound as `PICTURES`). The list of each player's drawings is ordinary saved data (a `drawing.v1` key `pic.<id>` per drawing), and `pictures.js` compares it with the pictures on the device: a drawing changed only on this device is sent, one changed only elsewhere is fetched, and one changed on both is **kept twice** (this device's copy becomes a new drawing), so a picture is never lost. The list is always fetched first, and if two devices send a change at the same moment, the one the server didn't take keeps its version as a new drawing. A drawing deleted on one device is deleted on the others, unless it was changed there since. The drawing open on screen is left alone until it is closed. Pictures are sent when a drawing is closed, about 15 seconds after it is saved, and when the page comes back.
 
 **The bucket must exist before deploying:** `npx wrangler r2 bucket create games-pictures`. `npm run dev` uses a local copy and needs nothing.
 
@@ -64,6 +64,7 @@ It prints a temporary password to pass on, signs the household out everywhere, a
 | `sync.js` | Keeps saved games in step with the server: fetches what changed, merges, sends what changed here. Games call `syncAtStart('<game key>')` before reading their saves. |
 | `sync-rules.js` | Which saved keys each game keeps in step, and how two copies of each are merged. |
 | `pictures.js` | Keeps Drawing's pictures in step: wraps Drawing's store of pictures, sending and fetching them. |
+| `drawings.js` | Moves a player's drawings on this device when they become one of the household's players. |
 | `index.html`, `app.js`, `account.css` | The household page. |
 | `server/` | The account API at `/account/api/…` (`index.js`), sessions and the player check used by Chess and Backgammon (`auth.js`), password hashing (`crypto.js`), saved game data (`data.js`), Drawing's pictures (`pictures.js`) and the tables (`schema.js`). |
 | `tests/` | Unit tests (`npm test`). The end-to-end tests are in `../tests/account.e2e.mjs`. |
@@ -72,7 +73,7 @@ It prints a temporary password to pass on, signs the household out everywhere, a
 
 The tables are in the site's D1 database (`chess_db`) and are made on first use: `households`, `sessions`, `login_failures` and `game_data`. Players are rows of the existing `players` table, with two new columns, `household_id` and `deleted_at`. `../chess/migrations/0005_households.sql` and `0006_game_data.sql` have the same SQL for the record.
 
-`game_data` holds one row per player, game and saved key, with the JSON as text (or empty once a game in progress has finished). Each write names the version it was based on and is refused if another device wrote first; that device then merges and writes again. A counter across the whole table lets a device ask only for what changed since it last looked. Limits: 50 keys a request, 200 KB a key, 2,000 keys a player. Removing a player, or deleting the household, deletes their saved data and their pictures.
+`game_data` holds one row per player, game and saved key, with the JSON as text (or empty once a game in progress has finished). Each write names the version it was based on and is refused if another device wrote first; that device then merges and writes again. A counter across the whole table lets a device ask only for what changed since it last looked. Limits: 50 keys a request, 1.5 MB a key (a bigger one stays on its device, without holding up the rest), 2,000 keys a player. Removing a player, or deleting the household, deletes their saved data and their pictures.
 
 ## The first time a device runs this
 

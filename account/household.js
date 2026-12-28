@@ -13,9 +13,11 @@
 // Saved in localStorage:
 //   site.v1.household  { username, signedIn, users: [{ id, name }], current }
 //   site.v1.drawings   { <user id>: <IndexedDB name> } (see drawingsDb)
+//   site.v1.left       [{ id, name }] (see leftPlayers)
 
 const KEY = 'site.v1.household';
 const DRAWINGS = 'site.v1.drawings';
+const LEFT = 'site.v1.left';
 const API = new URL('./api/', import.meta.url).pathname; // /account/api/
 
 // Data the games saved before households existed. On first run it becomes the
@@ -27,7 +29,7 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
   keys() { try { return Object.keys(localStorage); } catch { return []; } },
   raw(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  setRaw(k, v) { try { localStorage.setItem(k, v); } catch { /* full */ } },
+  setRaw(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
   remove(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
 
@@ -117,7 +119,8 @@ export function drawingsDb(id = currentUser().id) {
   return (ls.get(DRAWINGS) || {})[id] || `drawing-${id}`;
 }
 
-// Moves one user's data on this device to another id. With `onlyMissing`, a
+// Moves one user's saves on this device to another id (drawings.js moves the
+// pictures themselves). With `onlyMissing`, a
 // key the target already has is left alone (used when two players turn out
 // to be the same person), unless `merge(key, fromText, targetText)` returns
 // the text to keep instead.
@@ -127,14 +130,16 @@ export function moveUserData(fromId, toId, { onlyMissing = false, merge = null }
   for (const k of ls.keys()) {
     if (k.startsWith(`s.${fromId}.`)) { ls.remove(k); continue; } // sync.js's notes on the old player
     if (!k.startsWith(from)) continue;
+    const value = ls.raw(k);
     const target = to + k.slice(from.length);
     const had = ls.raw(target);
-    if (!onlyMissing || had == null) ls.setRaw(target, ls.raw(k));
-    else if (merge) { const kept = merge(k.slice(from.length), ls.raw(k), had); if (kept != null) ls.setRaw(target, kept); }
-    ls.remove(k);
+    ls.remove(k); // first, so there is room for it when storage is nearly full
+    // What was in step for the old player isn't for the new one: their
+    // drawings are sent afresh (pictures.js).
+    if (/^drawing\.v1\.(synced$|pic\.)/.test(k.slice(from.length))) continue;
+    const kept = !onlyMissing || had == null ? value : merge?.(k.slice(from.length), value, had);
+    if (kept != null && !ls.setRaw(target, kept)) ls.setRaw(k, value);
   }
-  const drawings = ls.get(DRAWINGS) || {};
-  if (drawings[fromId] && !drawings[toId]) { drawings[toId] = drawings[fromId]; delete drawings[fromId]; ls.set(DRAWINGS, drawings); }
 }
 
 // Does this user have anything saved on this device?
@@ -202,12 +207,25 @@ export function applyServer({ household: hh, users: list }) {
   return state;
 }
 
-// Signed out (or the session ended): back to a fresh household on this
-// device. The household's data stays on the device for the next sign in.
+// The device's own players from before it signed in that haven't joined the
+// household: left out on purpose, or not dealt with yet. Their saves are still
+// here, and they are this device's players again when it signs out.
+export const leftPlayers = () => (ls.get(LEFT) || []).filter((l) => !household().users.some((u) => u.id === l.id));
+export function leavePlayers(list) {
+  const left = ls.get(LEFT) || [];
+  ls.set(LEFT, [...left, ...list.filter((u) => !left.some((l) => l.id === u.id)).map((u) => ({ id: u.id, name: u.name }))]);
+}
+export const playerJoined = (id) => { ls.set(LEFT, (ls.get(LEFT) || []).filter((l) => l.id !== id)); };
+
+// Signed out (or the session ended): back to the players this device had of
+// its own, or a fresh one. The household's data stays on the device for the
+// next sign in.
 export function signOutHere() {
-  const id = newId();
-  state = { username: null, signedIn: false, users: [{ id, name: 'Player 1' }], current: id };
+  const left = leftPlayers();
+  const list = left.length ? left : [{ id: newId(), name: 'Player 1' }];
+  state = { username: null, signedIn: false, users: list, current: list[0].id };
   save();
+  ls.remove(LEFT);
   return state;
 }
 

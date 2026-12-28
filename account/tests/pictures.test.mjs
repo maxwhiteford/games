@@ -137,6 +137,75 @@ test('changed on both devices: both versions are kept', async () => {
   assert.ok(listed(copy.id).v, 'the copy is sent too');
 });
 
+test('coming back online with a change made on both devices: both are kept, without a sync first', async () => {
+  elsewhere({ id: 'both', updatedAt: 5 });
+  const store = fakeDrawings();
+  const w = await device(store);
+  await store.save({ id: 'both', updatedAt: 7 }, 'my change');
+  elsewhere({ id: 'both', updatedAt: 8 }, 'their change');
+  await w.sync();
+  assert.deepEqual([...store.images.values()].sort(), ['my change', 'their change']);
+  assert.equal(store.images.get('both'), 'their change');
+});
+
+test('both devices send a change at the same moment: the one the server didn’t take is kept as a new drawing', async () => {
+  for (const theirs of [6, 9]) { // whichever was drawn first
+    const id = `same${theirs}`;
+    elsewhere({ id, updatedAt: 5 });
+    const store = fakeDrawings();
+    const w = await device(store);
+    await store.save({ id, updatedAt: 7 }, 'my change');
+    // Theirs is listed just after this device looked, as its picture goes up.
+    globalThis.fetch = (url, opts) => {
+      if (opts?.method === 'PUT' && String(url).includes('/7?')) { globalThis.fetch = server; elsewhere({ id, updatedAt: theirs }, 'their change'); }
+      return server(url, opts);
+    };
+    await w.sync();
+    assert.equal(store.images.get(id), 'their change');
+    assert.equal([...store.images.values()].filter((b) => b === 'my change').length, 1);
+    w.stop();
+  }
+});
+
+test('a change the other device carried on from isn’t kept twice, and its deletion counts', async () => {
+  elsewhere({ id: 'cont', updatedAt: 5 });
+  const store = fakeDrawings();
+  const w = await device(store);
+  // Sent from here at 7, but this page closed before noting it was taken.
+  await store.save({ id: 'cont', updatedAt: 7 }, 'my change');
+  elsewhere({ id: 'cont', updatedAt: 9, after: [7, 5] }, 'carried on');
+  await w.sync();
+  assert.deepEqual([...store.images.values()], ['carried on']);
+
+  await store.save({ id: 'cont', updatedAt: 11 }, 'my next change');
+  elsewhere({ id: 'cont', deleted: true, updatedAt: 12, after: [11, 9, 7, 5] }, null);
+  await w.sync();
+  assert.equal(store.drawings.size, 0);
+});
+
+test('the server keeps a picture another device may still be about to list', async () => {
+  const { handlePictures } = await import('../server/pictures.js');
+  const files = new Map();
+  let v = null;
+  const env = {
+    DB: { prepare: (q) => ({ bind: () => ({ first: async () => (/game_data/.test(q) ? v && { value: JSON.stringify({ v }) } : { 1: 1 }) }) }) },
+    PICTURES: {
+      put: async (k, b) => { files.set(k, b); },
+      list: async ({ prefix }) => ({ objects: [...files.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }),
+      delete: async (keys) => { for (const k of keys) files.delete(k); },
+    },
+  };
+  const put = (n) => handlePictures(new Request(`http://x/?part=full`, { method: 'PUT', body: 'x', headers: { 'Content-Type': 'image/png' } }), env, 'h1', `/pictures/player01/draw01/${n}`);
+  const kept = () => [...files.keys()].map((k) => Number(k.match(/(\d+)\.full/)[1])).sort((a, b) => a - b);
+  await put(5); v = '5';
+  await put(8);
+  await put(7);
+  assert.deepEqual(kept(), [5, 7, 8]);
+  v = '8';
+  await put(10);
+  assert.deepEqual(kept(), [8, 10]);
+});
+
 test('deleted elsewhere: deleted here, unless it was changed here since', async () => {
   elsewhere({ id: 'gone', updatedAt: 5 });
   elsewhere({ id: 'kept', updatedAt: 5 });

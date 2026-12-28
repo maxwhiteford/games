@@ -4,8 +4,8 @@
 // This wraps that store. Alongside it:
 //  - A list of the player's drawings, kept in step like any saved data
 //    (sync.js): a "drawing.v1.pic.<id>" key per drawing, holding its details
-//    and `v`, the version of the picture on the server, or { deleted: true }
-//    once it has been deleted.
+//    `v`, the version of the picture on the server, and `after`, the versions
+//    it was made from; or `deleted: true` once it has been deleted.
 //  - The pictures themselves, in R2 (server/pictures.js): the full picture
 //    and its thumbnail, at an address that names the version.
 //  - What this device last had in step ("drawing.v1.synced", which stays on
@@ -15,10 +15,12 @@
 // elsewhere is fetched, and one changed in both places is kept twice (this
 // device's copy becomes a new drawing), so no picture is ever lost. A drawing
 // deleted on one device is deleted on the others, unless it was changed there
-// since. The drawing open on screen is left alone until it is closed.
+// since. If two devices send a change at the same moment, the server takes the
+// first; the other device then finds its version isn't listed, and keeps it as
+// a new drawing. The drawing open on screen is left alone until it is closed.
 
 import { isSignedIn, currentUser, userLocalStorage } from './household.js';
-import { syncAtStart, sync, onSynced } from './sync.js';
+import { syncAtStart, sync, onSynced, agreed } from './sync.js';
 
 const GAME = 'drawing.v1';
 const PIC = 'pic.';
@@ -66,21 +68,29 @@ export async function keepPicturesInStep(store, { onChange = () => {} } = {}) {
     return out;
   }
 
-  async function upload(meta) {
+  // An entry's version, and those it was made from.
+  const versions = (entry) => [entry.updatedAt, ...(entry.after || [])].slice(0, 20);
+  const gone = (entry) => ({ id: entry.id, deleted: true, updatedAt: Date.now(), after: versions(entry) });
+
+  // Sends a drawing, made from the version `from` in the list. It counts as in
+  // step once the server has taken its entry in the list (see pass).
+  async function upload(meta, from = null) {
     const blob = await store.image(meta.id);
-    if (!blob) return;
+    if (!blob) return false;
     const v = String(meta.updatedAt);
     const { thumb, ...details } = meta;
     if (thumb) await send(url(meta.id, v, 'thumb'), thumb);
     await send(url(meta.id, v, 'full'), blob);
-    write(PIC + meta.id, { ...details, v });
-    setSynced(meta.id, meta.updatedAt);
+    write(PIC + meta.id, { ...details, v, ...(from ? { after: versions(from) } : {}) });
+    return true;
   }
 
-  async function download(entry) {
+  // `first` runs once the picture has come, before it replaces this device's.
+  async function download(entry, first = null) {
     const [full, thumb] = await Promise.all([fetchBlob(url(entry.id, entry.v, 'full')), fetchBlob(url(entry.id, entry.v, 'thumb')).catch(() => null)]);
     if (!full) return false; // replaced by a newer version since: the next sync brings it
-    const { v, ...details } = entry;
+    await first?.();
+    const { v, after, ...details } = entry;
     await store.save({ ...details, ...(thumb ? { thumb } : {}) }, full);
     setSynced(entry.id, entry.updatedAt);
     return true;
@@ -88,6 +98,8 @@ export async function keepPicturesInStep(store, { onChange = () => {} } = {}) {
 
   async function pass() {
     if (!isSignedIn() || !navigator.onLine || !available) return;
+    // The list must be up to date: another device may have changed a drawing.
+    if (!(await sync())) return;
     let arrived = false, sent = false;
     try {
       const local = await store.list();
@@ -97,24 +109,27 @@ export async function keepPicturesInStep(store, { onChange = () => {} } = {}) {
         if (mine.id === wrapped.editing) continue;
         const there = list.get(mine.id);
         const inStep = was[mine.id];
-        if (!there) { await upload(mine); sent = true; continue; }
+        if (!there) { sent = (await upload(mine)) || sent; continue; }
         if (there.deleted) {
-          if (inStep === mine.updatedAt) { await store.remove(mine.id); setSynced(mine.id, null); arrived = true; }
-          else { await upload(mine); sent = true; } // changed here since: keep it
+          if (inStep === mine.updatedAt || there.after?.includes(mine.updatedAt)) { await store.remove(mine.id); setSynced(mine.id, null); arrived = true; }
+          else sent = (await upload(mine, there)) || sent; // changed here since: keep it
           continue;
         }
-        if (there.updatedAt === mine.updatedAt) { if (inStep !== mine.updatedAt) setSynced(mine.id, mine.updatedAt); continue; }
-        const changedHere = inStep !== mine.updatedAt;
+        if (there.updatedAt === mine.updatedAt) {
+          if (inStep !== mine.updatedAt && agreed(player, GAME, PIC + mine.id)?.updatedAt === mine.updatedAt) setSynced(mine.id, mine.updatedAt);
+          continue;
+        }
+        // One the other device's was made from has already been sent.
+        const changedHere = inStep !== mine.updatedAt && !there.after?.includes(mine.updatedAt);
         const changedThere = inStep !== there.updatedAt;
-        if (changedHere && !changedThere) { await upload(mine); sent = true; }
+        if (changedHere && !changedThere) sent = (await upload(mine, there)) || sent;
         else if (!changedHere) arrived = (await download(there)) || arrived;
         else {
           // Changed on both: keep this device's as a new drawing, and take the other.
           const blob = await store.image(mine.id);
           const copy = { ...mine, id: newId(), updatedAt: Date.now() };
-          await store.save(copy, blob);
+          if (!(await download(there, () => store.save(copy, blob)))) continue;
           await upload(copy);
-          await download(there);
           arrived = sent = true;
         }
       }
@@ -123,7 +138,7 @@ export async function keepPicturesInStep(store, { onChange = () => {} } = {}) {
         if (there.deleted || here.has(id) || id === wrapped.editing) continue;
         if (was[id] != null) {
           // It was here, in step, and has gone: deleted on this device.
-          write(PIC + id, { id, deleted: true, updatedAt: Date.now() });
+          write(PIC + id, gone(there));
           setSynced(id, null);
           sent = true;
           continue;
@@ -133,7 +148,7 @@ export async function keepPicturesInStep(store, { onChange = () => {} } = {}) {
     } catch (err) {
       if (err.status === 503) available = false;
     }
-    if (sent) sync();
+    if (sent) again = true; // sync sends the list, then this checks the server took it
     if (arrived) onChange();
   }
 
@@ -154,7 +169,7 @@ export async function keepPicturesInStep(store, { onChange = () => {} } = {}) {
     async remove(id) {
       await store.remove(id);
       const had = read(PIC + id);
-      if (had && !had.deleted) write(PIC + id, { id, deleted: true, updatedAt: Date.now() });
+      if (had && !had.deleted) write(PIC + id, gone(had));
       setSynced(id, null);
       if (had && isSignedIn() && navigator.onLine) {
         fetch(url(id), { method: 'DELETE', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});

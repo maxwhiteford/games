@@ -8,8 +8,9 @@
 //   DELETE /pictures/<player>/<drawing>                              every version
 //
 // <version> is the drawing's updatedAt when it was saved, so a picture's
-// address never changes once written. Saving a new version removes the older
-// ones. Only the household a player belongs to can read or write them.
+// address never changes once written. Saving a new version removes the ones
+// older than the version in the player's list, which another device may still
+// be about to fetch. Only the household a player belongs to can read or write them.
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -69,9 +70,14 @@ export async function handlePictures(request, env, householdId, path) {
     if (!bytes.byteLength || bytes.byteLength > MAX_BYTES) return fail(413, 'That picture is too big to keep in step.');
     await env.PICTURES.put(key, bytes, { httpMetadata: { contentType: type } });
     if (part === 'full') {
-      // Older versions of this drawing are no longer needed.
+      // Nothing can point to versions older than the listed one any more. A
+      // newer one may be another device's, about to be listed.
+      const entry = await env.DB.prepare('SELECT value FROM game_data WHERE player_id = ? AND game = ? AND key = ?').bind(player, 'drawing.v1', `pic.${drawing}`).first();
+      let current = 0;
+      try { current = Number(JSON.parse(entry.value).v) || 0; } catch { /* not listed yet */ }
+      const versionOf = (k) => Number(k.slice(prefix(player, drawing).length).split('.')[0]);
       const list = await env.PICTURES.list({ prefix: prefix(player, drawing), limit: 1000 });
-      const old = list.objects.map((o) => o.key).filter((k) => !k.startsWith(`${prefix(player, drawing)}${version}.`));
+      const old = list.objects.map((o) => o.key).filter((k) => versionOf(k) < current && versionOf(k) !== Number(version));
       if (old.length) await env.PICTURES.delete(old);
     }
     return json({ ok: true });

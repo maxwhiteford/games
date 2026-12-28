@@ -17,8 +17,9 @@
 // (`seq`). A device remembers the highest it has seen, and next time asks
 // only for what came after.
 
+import { tooBig } from '../sync-rules.js';
+
 const MAX_ITEMS = 50;          // per request
-const MAX_VALUE = 200 * 1024;  // characters of JSON per key
 const MAX_KEYS = 2000;         // per player
 const PAGE = 500;              // rows per GET
 
@@ -54,12 +55,13 @@ export async function putData(env, householdId, items) {
     if (!it || !mine.has(it.player)) return { error: 'That player isn’t in this household.' };
     if (!GAME.test(it.game || '') || !KEY.test(it.key || '')) return { error: 'Bad game or key.' };
     if (it.value !== null && typeof it.value !== 'string') return { error: 'Values are JSON text or null.' };
-    if (typeof it.value === 'string' && it.value.length > MAX_VALUE) return { error: 'That saved game is too big to keep in step.' };
     if (!Number.isInteger(it.version) || it.version < 0) return { error: 'Bad version.' };
   }
 
   const results = [];
   for (const it of items) {
+    // Only this one is refused, so it doesn't hold up the others.
+    if (it.value !== null && tooBig(it.value)) { results.push({ error: 'That saved game is too big to keep in step.' }); continue; }
     const t = Date.now();
     let changes = 0;
     if (it.version === 0) {

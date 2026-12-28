@@ -555,6 +555,91 @@ test('Word Tiles on one device saves the result for each household player who pl
   await context.close();
 });
 
+// ---------- This device's own players, and new ones elsewhere ----------
+
+// Puts a drawing in a player's own drawings, as Drawing saves it.
+const addDrawing = (page, player, id) => page.evaluate(async ([p, d]) => {
+  const { openStore } = await import('/drawing/js/store.js');
+  const { drawingsDb } = await import('/account/household.js');
+  const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 40 });
+  const blob = await new Promise((r) => canvas.toBlob(r));
+  await (await openStore(drawingsDb(p))).save({ id: d, createdAt: 1, updatedAt: 1, shape: 'square', width: 40, height: 40, colours: [], thumb: blob }, blob);
+}, [player, id]);
+const addPlayer = async (page, name) => {
+  await page.getByRole('textbox', { name: 'New player’s name' }).fill(name);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.locator('.player-row', { hasText: name }).waitFor();
+  return (await household(page)).users.find((u) => u.name === name).id;
+};
+
+test('signing in: “same person” brings their drawings, and players left out can still join, or come back', async () => {
+  const a = await open('/account/');
+  const username = await createHousehold(a.page, { name: 'Ida' });
+  const ida = (await household(a.page)).current;
+
+  const b = await open('/account/');
+  await rename(b.page, 'Oz');
+  const oz = (await household(b.page)).current;
+  const [local, lee] = [await addPlayer(b.page, 'Ida'), await addPlayer(b.page, 'Lee')];
+  await addDrawing(b.page, local, 'ida-drawing');
+  for (const id of [oz, lee]) await b.page.evaluate((x) => localStorage.setItem(`u.${x}.sudoku.v1.settings`, '{"x":1}'), id);
+  await signIn(b.page, username);
+  const merge = b.page.locator('dialog', { hasText: 'Players on this device' });
+  await merge.waitFor();
+  assert.equal(await merge.getByRole('combobox', { name: 'What to do with Ida' }).inputValue(), ida, 'the same name is suggested');
+  await merge.getByRole('combobox', { name: 'What to do with Oz' }).selectOption('leave');
+  await merge.getByRole('combobox', { name: 'What to do with Lee' }).selectOption('leave');
+  await merge.getByRole('button', { name: 'Done' }).click();
+  await b.page.getByText('Oz, Lee: not in this household').waitFor();
+
+  // Lee joins after all.
+  await b.page.getByRole('button', { name: 'Add to the household' }).click();
+  await merge.getByRole('combobox', { name: 'What to do with Oz' }).selectOption('leave');
+  await merge.getByRole('button', { name: 'Done' }).click();
+  await b.page.getByText('Oz: not in this household').waitFor();
+  await b.page.locator('.player-row', { hasText: 'Lee' }).waitFor();
+
+  await b.page.goto(BASE + '/drawing/', { waitUntil: 'networkidle' });
+  assert.equal((await household(b.page)).current, ida);
+  await b.page.locator('.card').first().waitFor();
+  assert.equal(await b.page.locator('.card').count(), 1);
+
+  await b.page.goto(BASE + '/account/', { waitUntil: 'networkidle' });
+  await b.page.getByRole('button', { name: /Sign out on this device/ }).click();
+  await b.page.locator('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await b.page.getByRole('heading', { name: 'Players on this device' }).waitFor();
+  assert.deepEqual((await household(b.page)).users, [{ id: oz, name: 'Oz' }]);
+  assert.deepEqual(b.errors, []);
+  await a.context.close();
+  await b.context.close();
+});
+
+test('a player added on one device brings their games to another that opens a game first', async () => {
+  const { a, b } = await twoDevices();
+  const nia = await addPlayer(a.page, 'Nia');
+  await a.page.evaluate((id) => localStorage.setItem(`u.${id}.nonogram.v1.settings`, '{"mark":1}'), nia);
+  await a.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await onServer(a.page, 'nonogram.v1', 'settings');
+  await b.page.goto(BASE + '/sudoku/', { waitUntil: 'networkidle' });
+  assert.equal(await b.page.evaluate((id) => localStorage.getItem(`u.${id}.nonogram.v1.settings`), nia), '{"mark":1}');
+  await a.context.close();
+  await b.context.close();
+});
+
+test('a save that is too big is refused on its own', async () => {
+  const { context, page } = await open('/account/');
+  await createHousehold(page);
+  const player = (await household(page)).current;
+  const item = (key, value) => ({ player, game: 'sudoku.v1', key, value, version: 0 });
+  const res = await page.request.post(BASE + '/account/api/data', { data: { items: [item('stats', JSON.stringify('é'.repeat(800000))), item('settings', '{}')] } });
+  const { results } = await res.json();
+  assert.ok(results[0].error);
+  assert.equal(results[1].ok, true);
+  const big = await page.request.post(BASE + '/account/api/data', { data: { items: [item('played', JSON.stringify('x'.repeat(900000)))] } });
+  assert.equal((await big.json()).results[0].ok, true, 'as long as the longest Hangman history');
+  await context.close();
+});
+
 // ---------- Hangman and Drawing on every device ----------
 
 test('Hangman’s scores follow the player to another device', async () => {
