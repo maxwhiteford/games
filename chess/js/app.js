@@ -13,6 +13,7 @@
 import { Chess } from './vendor/chess.js';
 import { ratingToAiDepth, ratingToBlunderChance, updateRating, DEFAULT_RATING } from './shared/rating.js';
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
+import { keepAwake } from '../../shared/awake.js';
 import { userStorage, currentUser, isSignedIn } from '../../account/household.js';
 import { userChip, keepFresh } from '../../account/ui.js';
 import { sendLater } from '../../account/results.js';
@@ -114,6 +115,7 @@ function route() {
   renderHome();
 }
 window.addEventListener('hashchange', route);
+keepAwake(() => current && !current.finished);
 
 // Another tab now has the game on screen: leave it to that one.
 function stepAside() {

@@ -9,6 +9,7 @@
 // None of these are rated. Results of games on this device stay on it.
 
 import { h, icon, sheet, toast, confirm, registerServiceWorker } from '../../shared/ui.js';
+import { keepAwake } from '../../shared/awake.js';
 import { userStorage, currentUser, users } from '../../account/household.js';
 import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
@@ -72,6 +73,7 @@ function route() {
   renderHome();
 }
 window.addEventListener('hashchange', route);
+keepAwake(() => current && current.game?.phase !== 'over');
 
 // Another tab now has the game on screen: leave it to that one.
 function stepAside() {

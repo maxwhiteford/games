@@ -125,8 +125,12 @@ test('Nonogram: paint a square, then finish a puzzle with hints', async () => {
   await page.getByRole('button', { name: 'Undo' }).click();
   assert.match(await cell.getAttribute('aria-label'), /empty/);
 
+  const before = await page.locator('.board').boundingBox();
   await hintUntilDone(page);
   await page.getByRole('heading', { name: /^It’s a/ }).waitFor();
+  // The finished picture keeps its shape behind the message.
+  const after = await page.locator('.board').boundingBox();
+  assert.deepEqual([after.width, after.height], [before.width, before.height]);
   await page.getByRole('button', { name: 'All puzzles' }).click();
   await page.locator('a.puzzle-card.is-solved').first().waitFor();
   assert.deepEqual(errors, []);
@@ -279,6 +283,66 @@ async function secondTab(context, errors, path) {
   return page;
 }
 const steppedAside = (page) => page.getByText('This game is open in another tab').waitFor({ timeout: 5000 });
+
+// Stands in for the browser's screen lock, and counts the ones held.
+const fakeScreenLock = () => {
+  window.held = 0;
+  Object.defineProperty(Navigator.prototype, 'wakeLock', { configurable: true, value: { async request() {
+    window.held++;
+    const lock = new EventTarget();
+    lock.released = false;
+    lock.release = async () => { if (!lock.released) { lock.released = true; window.held--; lock.dispatchEvent(new Event('release')); } };
+    return lock;
+  } } });
+};
+
+test('the screen stays on during a game, and not otherwise', async () => {
+  const start = (page) => page.getByRole('button', { name: 'Start' }).click();
+  const resign = async (page) => {
+    await page.getByRole('button', { name: 'Resign' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Resign' }).click();
+  };
+  const computer = (page) => page.locator('button.mode', { hasText: /Play the computer/ }).click();
+  // [game, start one, stop playing]
+  await Promise.all([
+    ['sudoku', (p) => p.locator('.level-opt').first().click(), (p) => p.locator('#timer').click()],
+    ['nonogram', (p) => p.locator('a.puzzle-card').first().click(), (p) => p.locator('#timer').click()],
+    ['chess', async (p) => { await computer(p); await p.getByRole('button', { name: /White/ }).click(); }, resign],
+    ['backgammon', async (p) => { await computer(p); await start(p); }, resign],
+    ['words', async (p) => { await computer(p); await start(p); }, (p) => p.goBack()],
+    ['drawing', (p) => p.getByRole('button', { name: /new drawing/i }).first().click(), (p) => p.goBack()],
+    ['hangman', async (p) => {
+      await p.getByRole('button', { name: 'Play with friends' }).click();
+      for (const i of [0, 1]) await p.fill(`[data-key="name-${i}"]`, ['Max', 'Sam'][i]);
+      await p.getByRole('button', { name: 'Start the game' }).click();
+    }, async (p) => {
+      await p.goBack();
+      await p.getByRole('button', { name: 'Quit game' }).click();
+      await p.getByRole('button', { name: /^(Yes, )?quit/i }).last().click();
+    }],
+    ['tug', async (p) => {
+      await p.getByRole('button', { name: 'Play the computer' }).click();
+      await p.getByRole('button', { name: 'Start pulling!' }).click();
+    }, async (p) => {
+      await p.goBack();
+      await p.getByRole('button', { name: 'Stop playing' }).click();
+    }],
+  ].map(async ([game, begin, stop]) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await page.addInitScript(fakeScreenLock);
+    await page.goto(`${BASE}/${game}/`, { waitUntil: 'networkidle' });
+    const held = (n) => page.waitForFunction((x) => window.held === x, n, { timeout: 6000 }).catch(() => { throw new Error(`${game}: expected ${n} held`); });
+    await held(0);
+    await begin(page);
+    await held(1);
+    await page.waitForTimeout(2500);
+    await held(1); // still just the one
+    await stop(page);
+    await held(0);
+    await context.close();
+  }));
+});
 
 test('Chess: a game is played in one tab at a time, and counts once', async () => {
   const { context, page: a, errors } = await open('/chess/');

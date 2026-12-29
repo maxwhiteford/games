@@ -1,6 +1,7 @@
 // Screens and the flow of a game. The rules are in engine.js.
 
 import { startOffline } from '../../shared/offline.js';
+import { keepAwake } from '../../shared/awake.js';
 import { currentUser, users } from '../../account/household.js';
 import { syncAtStart } from '../../account/sync.js';
 import * as E from './engine.js';
@@ -56,7 +57,6 @@ function show(name, el, bg = '') {
   document.body.dataset.screen = name;
   document.body.style.background = bg;
   window.scrollTo(0, 0);
-  wakeLock(name === 'game');
   (root.querySelector('[data-autofocus]') || root.querySelector('h1'))?.focus({ preventScroll: true });
 }
 
@@ -404,18 +404,9 @@ window.addEventListener('popstate', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && screen === 'game' && game?.winner === null) pause();
-  if (!document.hidden) wakeLock(screen === 'game');
 });
 
-let lock = null;
-async function wakeLock(on) {
-  try {
-    if (on && !lock && 'wakeLock' in navigator && !document.hidden) {
-      lock = await navigator.wakeLock.request('screen');
-      lock.addEventListener('release', () => { lock = null; });
-    } else if (!on && lock) { await lock.release(); lock = null; }
-  } catch { lock = null; }
-}
+keepAwake(() => screen === 'game');
 
 // ---------- Start ----------
 

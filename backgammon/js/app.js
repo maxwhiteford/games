@@ -15,6 +15,7 @@
 // is kept on this device, so the computer still plays at their level.
 
 import { h, icon, sheet, toast, registerServiceWorker } from '../../shared/ui.js';
+import { keepAwake } from '../../shared/awake.js';
 import { userStorage, currentUser, isSignedIn, users } from '../../account/household.js';
 import { userChip, keepFresh, playerSlot, nextPlayer } from '../../account/ui.js';
 import { sendLater } from '../../account/results.js';
@@ -132,6 +133,7 @@ function route() {
   renderHome();
 }
 window.addEventListener('hashchange', route);
+keepAwake(() => current && current.game.phase !== 'over');
 
 // Another tab now has the game on screen: leave it to that one.
 function stepAside() {

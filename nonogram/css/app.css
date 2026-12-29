@@ -141,9 +141,9 @@ body.play-view { overscroll-behavior: none; }
 
 /* ---------- Sheets ---------- */
 
-.won { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.won .reveal { width: 140px; height: 140px; border-radius: 10px; image-rendering: pixelated; }
-.won .stats { width: 100%; }
+.won-sheet { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.won-sheet .reveal { width: 140px; height: 140px; border-radius: 10px; image-rendering: pixelated; }
+.won-sheet .stats { width: 100%; }
 
 @media (min-width: 820px) {
   .play { padding-top: 24px; gap: 18px; }

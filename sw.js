@@ -13,7 +13,7 @@ const GAMES = {
   // The home page. Its folder is the site root.
   hub: {
     folder: '',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'hub.css', 'hub.js', 'manifest.webmanifest',
       'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -24,19 +24,19 @@ const GAMES = {
   // this worker. A change here is an update to every game.
   shared: {
     folder: 'shared/',
-    version: '2026-12-28-10',
-    files: ['ui.css', 'ui.js', 'offline.js', 'fonts/nunito-latin-wght-normal.woff2'],
+    version: '2026-12-29-01',
+    files: ['ui.css', 'ui.js', 'offline.js', 'awake.js', 'fonts/nunito-latin-wght-normal.woff2'],
   },
   // The household: who is playing, and signing in. Every game uses
   // household.js, so a change here is an update to every game too.
   account: {
     folder: 'account/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: ['', 'account.css', 'app.js', 'household.js', 'ui.js', 'sync.js', 'sync-rules.js', 'pictures.js', 'drawings.js', 'results.js', 'tabs.js'],
   },
   sudoku: {
     folder: 'sudoku/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/grid.js', 'js/logic.js', 'js/puzzles.js', 'js/transform.js',
@@ -45,7 +45,7 @@ const GAMES = {
   },
   nonogram: {
     folder: 'nonogram/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/game.js', 'js/puzzles.js', 'js/solver.js',
@@ -54,7 +54,7 @@ const GAMES = {
   },
   chess: {
     folder: 'chess/',
-    version: '2026-12-28-11',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/ai-worker.js', 'js/shared/engine.js', 'js/shared/names.js',
@@ -64,7 +64,7 @@ const GAMES = {
   },
   backgammon: {
     folder: 'backgammon/',
-    version: '2026-12-28-11',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',
@@ -73,7 +73,7 @@ const GAMES = {
   },
   words: {
     folder: 'words/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css', 'words.txt',
       'js/app.js', 'js/engine.js', 'js/ai.js', 'js/ai-worker.js', 'js/board.js', 'js/guide.js',
@@ -82,7 +82,7 @@ const GAMES = {
   },
   hangman: {
     folder: 'hangman/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/art.js', 'js/engine.js', 'js/modes.js', 'js/sound.js', 'js/stats.js',
@@ -98,7 +98,7 @@ const GAMES = {
   },
   tug: {
     folder: 'tug/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/art.js', 'js/engine.js', 'js/sound.js', 'js/store.js', 'js/ui.js',
@@ -109,7 +109,7 @@ const GAMES = {
   },
   drawing: {
     folder: 'drawing/',
-    version: '2026-12-28-10',
+    version: '2026-12-29-01',
     files: [
       '', 'css/app.css',
       'js/app.js', 'js/brushes.js', 'js/model.js', 'js/store.js', 'js/ui.js',

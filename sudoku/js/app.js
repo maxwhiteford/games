@@ -1,6 +1,7 @@
 // Sudoku: the screen. Game rules live in game.js, logic.js and grid.js.
 
 import { h, icon, sheet, confirm, toast, formatTime, registerServiceWorker } from '../../shared/ui.js';
+import { keepAwake } from '../../shared/awake.js';
 import { userStorage, users, currentUser } from '../../account/household.js';
 import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
@@ -351,6 +352,7 @@ setInterval(() => {
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveClock(); });
 window.addEventListener('pagehide', saveClock);
+keepAwake(() => game && !game.finished && !paused);
 
 // ---------- Starting and finishing ----------
 
