@@ -1,6 +1,7 @@
 // App start-up, screen switching, pop-ups and the pass-and-play game flow.
 
 import { startOffline } from '../../shared/offline.js';
+import { keepAwake } from '../../shared/awake.js';
 import { createStore, newId } from './store.js';
 import { userLocalStorage, currentUser } from '../../account/household.js';
 import { syncAtStart } from '../../account/sync.js';
@@ -196,7 +197,6 @@ function render(changed) {
     const same = root.querySelector(`[data-key="${focusKey}"]`);
     (same && !same.disabled ? same : root.querySelector('.key:not(:disabled), [data-autofocus]'))?.focus({ preventScroll: true });
   }
-  wakeLock(IN_GAME.has(name));
 }
 
 function applyTitle() {
@@ -270,21 +270,9 @@ window.addEventListener('popstate', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && app.screen?.name === 'game') app.pause();
-  if (!document.hidden && IN_GAME.has(app.screen?.name)) wakeLock(true);
 });
 
-let lock = null;
-async function wakeLock(on) {
-  try {
-    if (on && !lock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
-      lock = await navigator.wakeLock.request('screen');
-      lock.addEventListener('release', () => { lock = null; });
-    } else if (!on && lock) {
-      await lock.release();
-      lock = null;
-    }
-  } catch { lock = null; }
-}
+keepAwake(() => IN_GAME.has(app.screen?.name));
 
 async function requestPersistence() {
   try { await navigator.storage?.persist?.(); } catch { /* not supported */ }

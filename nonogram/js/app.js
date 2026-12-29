@@ -4,6 +4,7 @@
 // (#play/<id>), so the browser's back button works as expected.
 
 import { h, icon, sheet, confirm, formatTime, registerServiceWorker } from '../../shared/ui.js';
+import { keepAwake } from '../../shared/awake.js';
 import { userStorage, currentUser } from '../../account/household.js';
 import { userChip, keepFresh, whoSheet } from '../../account/ui.js';
 import { syncAtStart } from '../../account/sync.js';
@@ -500,6 +501,7 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveClock(); });
 window.addEventListener('pagehide', saveClock);
+keepAwake(() => play && !play.game.finished && !play.paused);
 
 function nextUnsolved(after) {
   const all = PACKS.flatMap((k) => k.puzzles.map((d) => d.id));
@@ -524,7 +526,7 @@ function won() {
     drawThumb(pic, p, p.solution, true);
     const choice = await sheet({
       title: `It’s a ${p.name.toLowerCase()}!`,
-      body: h('div.won',
+      body: h('div.won-sheet',
         pic,
         h('div.stats',
           h('div.stat', h('div.v', formatTime(game.elapsed)), h('div.k', 'Time')),

@@ -22,7 +22,8 @@ Every device has a household of players, and every game saves separately for eac
 ## Two styles
 
 - **Ages 10 and up** (the home page, Sudoku, Nonogram, Chess, Backgammon and Word Tiles) share `shared/ui.css` and `shared/ui.js`. The look is compact, with 38px controls, light and dark themes that follow the device, and one accent colour per game. `shared/ui.js` has the small helpers every game uses, such as building elements, icons, sheets, toasts, saving and service worker updates.
-- **Ages 4 to 9** (Hangman, Tug of War and Drawing) keep their own bright style, with big buttons and rounded fonts. Each has its own copy of its CSS, fonts and helpers, so changes to `shared/` never reach them. They do use `account/household.js`, which has no styling, to save separately for each player.
+- **Ages 4 to 9** (Hangman, Tug of War and Drawing) keep their own bright style, with big buttons and rounded fonts. Each has its own copy of its CSS, fonts and helpers, so changes to `shared/` never reach them. They do use `account/household.js`, which has no styling, to save separately for each player, and `shared/offline.js` and `shared/awake.js`.
+- **The screen stays on** while a game is being played (`shared/awake.js`): each game passes `keepAwake` a function that says whether one is in progress.
 
 There is no build step anywhere. Every file in the repository is served as it is, apart from the ones listed in `.assetsignore`.
 

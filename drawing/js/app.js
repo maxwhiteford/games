@@ -1,6 +1,7 @@
 // Start-up, switching screens, the back button and offline updates.
 
 import { startOffline } from '../../shared/offline.js';
+import { keepAwake } from '../../shared/awake.js';
 import { openStore, loadTools, saveTools } from './store.js';
 import { drawingsDb, userLocalStorage, currentUser } from '../../account/household.js';
 import { keepPicturesInStep } from '../../account/pictures.js';
@@ -97,6 +98,7 @@ function registerServiceWorker() {
 
 trapBack();
 registerServiceWorker();
+keepAwake(() => screen?.name === 'draw');
 // Signed in, pictures also follow each player to their other devices.
 app.store = await keepPicturesInStep(await openStore(drawingsDb()), { onChange: () => app.refresh() });
 app.go('home');
